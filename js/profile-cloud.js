@@ -183,9 +183,32 @@ function readProfileOutbox(uid, includeRejected = false) {
   }
   return operations.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 }
+function expectedProfileOutcome(commands, reason) {
+  const type = commands.length === 1 && commands[0].type;
+  return (type === 'treasure-training' && ['training-already-earned', 'training-not-qualified', 'treasure-full'].includes(reason)) ||
+    (type === 'treasure-achievement' && ['achievement-already-claimed', 'treasure-full'].includes(reason)) ||
+    (['treasure-open', 'treasure-recover'].includes(type) && ['extra-chest-unavailable', 'extra-chest-waiting', 'treasure-full'].includes(reason)) ||
+    (type === 'loot-open' && reason === 'chest-cooldown');
+}
+
+function recoverableProfileRejection(operation) {
+  if (operation.recoveryChecked || !operation.rejected) return false;
+  return expectedProfileOutcome(operation.commands, operation.rejected) || canRepairLootProgress(operation);
+}
+
+function canRepairLootProgress(operation) {
+  const command = operation.commands[0];
+  return operation.rejected === 'xp-not-confirmed' && operation.commands.length === 1 && command?.type === 'loot-progress' &&
+    command.resolved === true && Number.isSafeInteger(command.lockId) && command.lockId > 0;
+}
+
+function readProfileWork(uid) {
+  return readProfileOutbox(uid, true).filter(operation => !operation.rejected || !operation.recoveryChecked || recoverableProfileRejection(operation));
+}
+
 window.LootLinguaOperations?.setSyncSource?.('profile', uid => {
   const items = readProfileOutbox(uid, true);
-  const rejected = items.filter(item => item.rejected);
+  const rejected = items.filter(item => item.rejected && !recoverableProfileRejection(item));
   return { pending: items.length - rejected.length, rejected: rejected.length,
     rejections: rejected.map(item => ({ scope: 'profile', type: item.commands[0]?.type, reason: item.rejected })) };
 });
@@ -239,7 +262,20 @@ function applyCanonicalProfile(data, owner) {
   const known = window.__lootlinguaProfileSnapshot;
   if (known?.uid === owner.uid && Number(known.data?._syncRevision || 0) > Number(data?._syncRevision || 0)) data = known.data;
   let projected = data || {};
-  for (const operation of readProfileOutbox(owner.uid)) {
+  const verifiedUnlocks = known?.uid === owner.uid && !known.readFailed && Array.isArray(data?.runnerUnlocks)
+    ? new Set(data.runnerUnlocks) : new Set();
+  for (const operation of readProfileOutbox(owner.uid, true)) {
+    if (operation.rejected) {
+      const command = operation.commands[0];
+      if (operation.rejected === 'insufficient-balance' && operation.commands.length === 1 &&
+          command?.type === 'runner-purchase' && verifiedUnlocks.has(command.item)) {
+        try {
+          localStorage.removeItem(operation.key);
+          window.LootLinguaOperations?.syncNotify?.();
+        } catch (_) { window.LootLinguaOperations?.syncStorageFailure?.(owner.uid, 'profile', true); }
+      }
+      continue;
+    }
     // Only idempotent presentation/set projections are safe before a receipt.
     // A lost acknowledgement may already be present in this snapshot; replaying
     // an additive counter or wallet locally would display it twice.
@@ -268,6 +304,7 @@ function scheduleProfileFlush() {
   _profileRetryTimer = setTimeout(() => { window.flushProfileIntents?.(); }, Math.max(450, window.LootLinguaCloudBackoff?.remaining() || 0));
 }
 window.addEventListener?.('lootlingua:cloud-capacity-change', scheduleProfileFlush);
+window.addEventListener?.('lootlingua:chest-xp-confirmed', scheduleProfileFlush);
 
 function compactPresentationIntents(owner) {
   const groups = new Map();
@@ -311,6 +348,7 @@ function queueProfileCommands(commands, options = {}) {
     ? treasureOutboxPrefix(owner.uid)
     : commands.every(command => command.type.startsWith('bots-')) ? botsOutboxPrefix(owner.uid) : profileOutboxPrefix(owner.uid);
   const key = `${prefix}${encodeURIComponent(id)}`;
+  if (localStorage.getItem(rejectedProfilePrefix(owner.uid) + encodeURIComponent(id))) return id;
   if (localStorage.getItem(key) && options.skipQueued) return id;
   if (!localStorage.getItem(key)) {
     _profileOperationClock = Math.max(Date.now(), _profileOperationClock + 1);
@@ -368,10 +406,15 @@ async function transactProfileOutbox(owner, options = {}) {
   const results = {};
   let persistedData = null;
   let streakFreezesUsed = 0;
+  const deferred = new Set();
   while (current()) {
-    const operations = readProfileOutbox(owner.uid).slice(0, 20);
+    const operations = readProfileWork(owner.uid).filter(operation => !deferred.has(operation.key)).slice(0, 20);
     if (!operations.length) break;
     const receiptRefs = operations.map((operation) => doc(profileDb, 'users', owner.uid, 'meta', profileReceiptId(operation.id)));
+    const repairs = operations.filter(operation => canRepairLootProgress({
+      ...operation, rejected: operation.rejected || 'xp-not-confirmed',
+    }));
+    const repairRefs = repairs.map(operation => doc(profileDb, 'users', owner.uid, 'meta', profileReceiptId('repair:chest-v1:' + operation.id)));
     const consumedIds = [...new Set(operations.flatMap((operation) => operation.commands.flatMap((command) =>
       command.type === 'extra-add' ? (command.chests || []).map((chest) => String(chest.id)) :
         ['extra-remove', 'treasure-open', 'treasure-recover'].includes(command.type) ? [String(command.chestId)] :
@@ -383,40 +426,83 @@ async function transactProfileOutbox(owner, options = {}) {
       .map((command) => String(command.lockId))))];
     const unlockRefs = unlockIds.map((id) => doc(profileDb, 'users', owner.uid, 'meta', `xp_event_daily_chest_unlock:${id}`));
     const result = await runTransaction(profileDb, async (transaction) => {
-      const snapshots = await Promise.all([transaction.get(reference), ...receiptRefs.map((ref) => transaction.get(ref)), ...consumedRefs.map((ref) => transaction.get(ref)), ...unlockRefs.map((ref) => transaction.get(ref))]);
+      const [profileSnapshot, receipts, consumedRows, unlockRows, repairRows] = await Promise.all([
+        transaction.get(reference), Promise.all(receiptRefs.map(ref => transaction.get(ref))),
+        Promise.all(consumedRefs.map(ref => transaction.get(ref))), Promise.all(unlockRefs.map(ref => transaction.get(ref))),
+        Promise.all(repairRefs.map(ref => transaction.get(ref))),
+      ]);
       if (!current()) throw Object.assign(new Error('Authenticated user changed during profile synchronization'), { code: 'auth/identity-changed' });
-      const original = snapshots[0].exists() ? snapshots[0].data() : {};
+      const original = profileSnapshot.exists() ? profileSnapshot.data() : {};
       let profile = original;
       const outcomes = {};
       let committedFreezes = 0;
-      const consumed = new Set(consumedIds.filter((_id, index) => snapshots[1 + operations.length + index].exists()));
-      const confirmed = new Set(unlockIds.filter((_id, index) => snapshots[1 + operations.length + consumedIds.length + index].exists()));
+      const consumed = new Set(consumedIds.filter((_id, index) => consumedRows[index].exists()));
+      const unlocked = new Map(unlockIds.map((id, index) => [id, unlockRows[index].data()]));
       const newConsumed = new Set();
-      operations.forEach((operation, index) => {
-        if (snapshots[index + 1].exists()) {
-          outcomes[operation.id] = snapshots[index + 1].data().result || { applied: false, reason: '' };
-          return;
+      for (const [index, operation] of operations.entries()) {
+        const receipt = receipts[index].data();
+        const repairIndex = repairs.indexOf(operation);
+        const repair = repairIndex >= 0 && repairRows[repairIndex].data();
+        const validReceipt = receipt?.type === 'profile-sync-v1' && receipt.operationId === operation.id;
+        if (validReceipt && receipt.result?.reason === 'xp-not-confirmed' &&
+            repair?.type === 'profile-sync-v1' && repair.operationId === 'repair:chest-v1:' + operation.id) {
+          outcomes[operation.id] = repair.result;
+          continue;
+        }
+        if (receipts[index].exists() && !validReceipt) {
+          outcomes[operation.id] = { applied: false, reason: 'profile/receipt-conflict' };
+          continue;
+        }
+        const needsRepair = validReceipt && receipt.result?.reason === 'xp-not-confirmed' && canRepairLootProgress({
+          ...operation, rejected: 'xp-not-confirmed',
+        });
+        if (validReceipt && !needsRepair) {
+          outcomes[operation.id] = receipt.result || { applied: false, reason: 'profile/receipt-conflict' };
+          continue;
+        }
+        if (operation.rejected && !needsRepair) {
+          outcomes[operation.id] = { applied: false, reason: operation.rejected, recoveryChecked: true };
+          continue;
+        }
+        if (needsRepair && repairIndex < 0) {
+          outcomes[operation.id] = { applied: false, reason: 'xp-not-confirmed' };
+          continue;
         }
         const before = profile;
         let applied = false, reason = '', reward;
         let freezes = 0;
+        const consumedHere = new Set();
         for (const command of operation.commands) {
-          const next = applyProfileIntent(profile, command, { consumedExtraIds: consumed, confirmedXP: confirmed.has(String(command.lockId)) });
+          const event = unlocked.get(String(command.lockId));
+          const lockedXP = Number(profile.dailyLootState?.lockedXP) || 0;
+          const confirmedXP = event?.reason === 'daily_chest_unlock' && Number.isSafeInteger(event.amount) &&
+            event.amount > 0 && (!lockedXP || lockedXP === event.amount);
+          const next = applyProfileIntent(profile, command, { consumedExtraIds: new Set([...consumed, ...consumedHere]), confirmedXP });
           if (next.reason) { reason = next.reason; profile = before; break; }
           profile = next.profile;
           applied ||= next.applied;
           if (next.effects.reward) reward = next.effects.reward;
           freezes += next.effects.streakFreezesUsed || 0;
-          if (next.effects.consumedExtraId) { consumed.add(next.effects.consumedExtraId); newConsumed.add(next.effects.consumedExtraId); }
+          if (next.effects.consumedExtraId) consumedHere.add(next.effects.consumedExtraId);
         }
-        outcomes[operation.id] = { applied: !reason && applied, reason, ...(!reason && reward ? { reward } : {}) };
-        if (!reason && applied) committedFreezes += freezes;
-        // Chest rewards are committed with the profile and acknowledged here.
-        transaction.set(receiptRefs[index], { type: 'profile-sync-v1', operationId: operation.id, result: outcomes[operation.id], createdAt: new Date() });
-      });
+        if (reason === 'xp-not-confirmed') {
+          outcomes[operation.id] = { applied: false, reason, deferred: true };
+          continue;
+        }
+        const result = { applied: !reason && applied, reason, ...(!reason && reward ? { reward } : {}) };
+        outcomes[operation.id] = result;
+        if (!reason && applied) {
+          committedFreezes += freezes;
+          for (const id of consumedHere) { consumed.add(id); newConsumed.add(id); }
+        }
+        const receiptId = needsRepair ? 'repair:chest-v1:' + operation.id : operation.id;
+        transaction.set(needsRepair ? repairRefs[repairIndex] : receiptRefs[index], {
+          type: 'profile-sync-v1', operationId: receiptId, result, createdAt: new Date(),
+        });
+      }
       // A monotonic revision lets hydration discard an older transaction's
       // acknowledgement after a newer snapshot has already been observed.
-      if (JSON.stringify(profile) !== JSON.stringify(original) || !snapshots[0].exists()) {
+      if (JSON.stringify(profile) !== JSON.stringify(original) || !profileSnapshot.exists()) {
         profile = { ...profile, updatedAt: new Date(), _syncRevision: (Number(original._syncRevision) || 0) + 1 };
         transaction.set(reference, profile, { merge: true });
       }
@@ -426,21 +512,33 @@ async function transactProfileOutbox(owner, options = {}) {
     if (!current()) return { saved: false, reason: 'auth/identity-changed' };
     if (options.verify === true) {
       const verification = await getDoc(reference);
-      const receipts = await Promise.all(receiptRefs.map((ref) => getDoc(ref)));
       if (!current()) return { saved: false, reason: 'auth/identity-changed' };
-      if (!verification.exists() || receipts.some((snap) => !snap.exists())) throw Object.assign(new Error('Profile synchronization could not be verified'), { code: 'profile/write-verification-failed' });
+      if (!verification.exists()) throw Object.assign(new Error('Profile synchronization could not be verified'), { code: 'profile/write-verification-failed' });
       result.profile = verification.data();
     }
     persistedData = result.profile;
     streakFreezesUsed += result.committedFreezes;
     Object.assign(results, result.outcomes);
     for (const operation of operations) {
-      const failure = result.outcomes[operation.id]?.reason;
-      if (failure && window.LootLinguaOperations) {
+      const outcome = result.outcomes[operation.id];
+      const failure = outcome?.reason;
+      if (outcome?.deferred) { deferred.add(operation.key); continue; }
+      if ((failure && !expectedProfileOutcome(operation.commands, failure)) || outcome?.recoveryChecked) {
         const { key, ...stored } = operation;
-        localStorage.setItem(rejectedProfilePrefix(owner.uid) + encodeURIComponent(operation.id), JSON.stringify({ ...stored, rejected: failure }));
-        localStorage.removeItem(key);
-      } else localStorage.removeItem(operation.key);
+        const rejectedKey = rejectedProfilePrefix(owner.uid) + encodeURIComponent(operation.id);
+        if (window.LootLinguaOperations) {
+          localStorage.setItem(rejectedKey, JSON.stringify({ ...stored, rejected: failure, recoveryChecked: true }));
+          window.LootLinguaOperations.diagnostic?.('sync-profile-outcome', {
+            type: operation.commands[0]?.type, reason: failure, state: 'rejected',
+          });
+        }
+        if (key !== rejectedKey || !window.LootLinguaOperations) localStorage.removeItem(key);
+      } else {
+        localStorage.removeItem(operation.key);
+        if (operation.rejected) window.LootLinguaOperations?.diagnostic?.('sync-profile-outcome', {
+          type: operation.commands[0]?.type, reason: operation.rejected, state: 'reconciled',
+        });
+      }
     }
     const known = window.__lootlinguaProfileSnapshot;
     if (known?.uid !== owner.uid || Number(known.data?._syncRevision || 0) <= Number(persistedData?._syncRevision || 0)) {
@@ -453,7 +551,10 @@ window.flushProfileIntents = function(options = {}) {
   const owner = options.profileOwner || captureProfileOwner();
   if (!isProfileOwnerCurrent(owner)) return Promise.resolve({ saved: false, reason: 'auth/identity-changed' });
   const work = async () => {
-    if (!readProfileOutbox(owner.uid).length) return { saved: true, profile: null, results: {} };
+    if (!readProfileWork(owner.uid).length) {
+      window.LootLinguaOperations?.syncActivity?.(owner.uid, 'profile', {});
+      return { saved: true, profile: null, results: {} };
+    }
     const operations = window.LootLinguaOperations;
     let reason, rejected;
     operations?.syncActivity?.(owner.uid, 'profile', { active: true });
@@ -471,13 +572,15 @@ window.flushProfileIntents = function(options = {}) {
     } catch (error) {
       if (isProfileOwnerCurrent(owner)) {
         const failure = window.LootLinguaCloudBackoff?.classify(error);
-        if (!failure?.temporary) reportProfileSaveFailure(error, `users/${owner.uid}/meta/profile`, 'transaction-sync', {});
+        if (!failure?.temporary) reportProfileSaveFailure(error, 'users/{owner}/meta/profile', 'transaction-sync', {});
         reason = failure?.reason;
         if (failure?.temporary === false) rejected = failure.reason;
         clearTimeout(_profileRetryTimer);
         const quotaDelay = window.LootLinguaCloudBackoff?.pause(error) || (error?.code === 'resource-exhausted' ? 60000 : 0);
         if (failure?.temporary !== false && reason !== 'offline') {
-          _profileRetryTimer = setTimeout(() => window.flushProfileIntents?.(), Math.max(5000, quotaDelay));
+          const retry = reason !== 'contention' || options.contentionRetried !== true;
+          if (retry) _profileRetryTimer = setTimeout(() => window.flushProfileIntents?.({ contentionRetried: true }),
+            Math.max(reason === 'contention' ? 12000 : 5000, quotaDelay));
         }
       }
       return { saved: false, deferred: Boolean(reason && !rejected), reason: error?.code || 'profile/sync-failed' };
@@ -492,7 +595,7 @@ window.commitProfileIntent = async function(intent) {
   const owner = captureProfileOwner();
   const id = queueProfileCommands([JSON.parse(JSON.stringify(intent))], { project: false });
   if (!id || !isProfileOwnerCurrent(owner)) return { saved: false, applied: false, reason: 'auth/identity-changed' };
-  const outcome = await window.flushProfileIntents({ profileOwner: owner, verify: true });
+  const outcome = await window.flushProfileIntents({ profileOwner: owner });
   if (!outcome.saved || !isProfileOwnerCurrent(owner)) return { ...outcome, applied: false, operationId: id };
   let result = outcome.results?.[id];
   if (!result) {
@@ -512,7 +615,8 @@ window.addEventListener?.('online', () => {
 });
 window.addEventListener?.('storage', (event) => {
   const uid = profileAuth.currentUser?.uid || '';
-  if (event.key?.startsWith('lootlingua:profile-outbox:') &&
+  if (uid && event.key?.startsWith(rejectedProfilePrefix(uid))) window.LootLinguaOperations?.syncNotify?.();
+  if (uid && event.key?.startsWith('lootlingua:profile-outbox:') &&
       profileOutboxPrefixes(uid).some(prefix => event.key.startsWith(prefix))) {
     window.LootLinguaOperations?.syncNotify?.();
     scheduleProfileFlush();
@@ -587,11 +691,13 @@ async function writeProfileData(data, options, owner) {
   } catch (error) {
     if (!isCurrent()) return false;
     const operation = knownSnapshot?.uid === owner.uid ? (knownSnapshot.exists ? 'merge-update' : 'create-with-merge') : 'preflight-read';
-    reportProfileSaveFailure(error, referencePath, operation, patch);
-    if (['resource-exhausted', 'unavailable', 'deadline-exceeded'].includes(error?.code)) {
-      window.LootLinguaCloudBackoff?.pause(error);
+    const backoff = window.LootLinguaCloudBackoff;
+    const temporary = backoff?.classify?.(error)?.temporary ??
+      ['resource-exhausted', 'unavailable', 'deadline-exceeded'].includes(error?.code);
+    if (temporary) {
+      backoff?.pause(error);
       queueProfileCommands([{ type: 'appearance', patch: appearance }], { project: false });
-    }
+    } else reportProfileSaveFailure(error, referencePath, operation, patch);
     return false;
   }
 }
@@ -820,10 +926,18 @@ window.loadProfileFromCloud = async function(user, options = {}) {
       window.__lootlinguaProfileSnapshot = { uid: owner.uid, exists: true, data, readFailed: false };
       rememberConfirmedProfile(owner.uid, data);
       applyCanonicalProfile(data, owner);
+      if (Number(data?.dailyLootState?.lockedXP) > 0) window.resumeDailyChestXP?.();
+      if (Number(known?.data?.dailyLootState?.lockedXP) > 0 && !Number(data?.dailyLootState?.lockedXP) &&
+          readProfileWork(owner.uid).some(operation => operation.commands[0]?.type === 'loot-progress')) scheduleProfileFlush();
     }, (error) => {
       if (isCurrent()) console.error('loadProfile: live synchronization unavailable', error);
     });
-    if (readProfileOutbox(owner.uid).length) scheduleProfileFlush();
+    if (readProfileWork(owner.uid).length) scheduleProfileFlush();
+    // Older clients could leave an eligible chest without a queued XP claim.
+    // Recheck after confirmed hydration, including local mastery projections.
+    if (Number(cloudData?.dailyLootState?.lockedXP) > 0) queueMicrotask(() => {
+      if (isCurrent()) window.resumeDailyChestXP?.();
+    });
   } catch (e) {
     if (!isCurrent()) return abandoned();
     const backoff = window.LootLinguaCloudBackoff;

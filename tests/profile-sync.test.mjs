@@ -62,6 +62,7 @@ function client(db, options = {}) {
   const subscribers = [];
   const root = {
     auth, __lootlinguaAuthGeneration: 1, announceDailyStreakFreeze: options.freezeNotice,
+    LootLinguaOperations: options.operations, resumeDailyChestXP: options.resumeDailyChestXP,
     __lootlinguaProfileSnapshot: { uid: 'A', exists: true, data: clone(db.profile()), readFailed: false },
     getLootlinguaProfilePayload: () => clone(local),
     resetLootlinguaProfileState: () => { local = {}; },
@@ -576,4 +577,69 @@ test('guide coverage merges across devices and changes only with deliberate ackn
   assert.deepEqual(db.profile().onboardingProgress[GUIDE_TOUR].topics, { 'gate-review': 'seen', dictionary: 'seen' });
   assert.equal(JSON.parse(second.localStorage.getItem(guideStorageKey('A'))).topics['gate-review'], 'seen');
   assert.equal(second.localStorage.getItem(guideStorageKey('B')), null);
+});
+
+function seedRejection(db, store, operation, reason, result = { applied: false, reason }) {
+  const encoded = encodeURIComponent(operation.id);
+  const key = 'lootlingua:profile-rejected:v1:A:' + encoded;
+  store.setItem(key, JSON.stringify({ version: 1, uid: 'A', createdAt: 1, rejected: reason, ...operation }));
+  const receipt = 'users/A/meta/xp_event_profile_sync_v1_' + encoded;
+  db.write(receipt, { type: 'profile-sync-v1', operationId: operation.id, result });
+  return { key, receipt };
+}
+
+test('reopening reconciles previously applied and expected outcomes without replaying them or hiding a true rejection', async () => {
+  const db = database({ runnerCoins: 30, runnerBestDistance: 15 });
+  const store = storage();
+  const statuses = {};
+  const diagnostics = [];
+  const operations = {
+    setSyncSource: (key, read) => { statuses[key] = read; },
+    diagnostic: (name, payload) => diagnostics.push({ name, ...payload }),
+  };
+  const priorCoin = seedRejection(db, store, { id: 'wallet-delta:paid', commands: [
+    { type: 'wallet-delta', field: 'runnerCoins', amount: 30 },
+  ] }, 'invalid-wallet', { applied: true, reason: '' });
+  const training = seedRejection(db, store, { id: 'treasure-training:claimed', commands: [trainingChest('runner', 'claimed')] },
+    'training-already-earned');
+  const invalid = seedRejection(db, store, { id: 'bots-run:broken', commands: [{ type: 'bots-run', run: { coins: -1 } }] },
+    'invalid-bots-run');
+  const reopened = client(db, { storage: store, operations });
+  const newResult = await reopened.root.commitProfileIntent({ type: 'max', field: 'runnerBestDistance', value: 43, eventId: 'round' });
+  assert.equal(newResult.applied, true);
+  assert.equal(db.profile().runnerBestDistance, 43);
+  assert.equal(db.profile().runnerCoins, 30);
+  assert.equal(store.getItem(priorCoin.key), null);
+  assert.equal(store.getItem(training.key), null);
+  assert.equal(JSON.parse(store.getItem(invalid.key)).recoveryChecked, true);
+  assert.equal(statuses.profile('A').rejections[0].reason, 'invalid-bots-run');
+  assert.equal(diagnostics.filter(item => item.state === 'reconciled').length, 2);
+  const count = db.controls.transactions;
+  await client(db, { storage: store, operations }).root.flushProfileIntents();
+  assert.equal(db.controls.transactions, count);
+});
+
+test('an older chest rejection stays pending until its matching receipt can safely resolve the lock', async () => {
+  const lockId = 1763100000000;
+  const db = database({ userXP: 100, dailyLootState: { lockedXP: 44, lockStartedAt: lockId } });
+  const store = storage();
+  const status = {};
+  const operations = { setSyncSource: (key, read) => { status[key] = read; } };
+  const earlier = seedRejection(db, store, { id: 'old-chest-resolution', commands: [
+    { type: 'loot-progress', lockId, resolved: true, at: 1763100009000 },
+  ] }, 'xp-not-confirmed');
+  const reopened = client(db, { storage: store, operations });
+  await reopened.root.flushProfileIntents();
+  assert.equal(status.profile('A').rejected, 0);
+  assert.equal(status.profile('A').pending, 1);
+  assert.equal(db.profile().dailyLootState.lockedXP, 44);
+  db.write('users/A/meta/xp_event_daily_chest_unlock:' + lockId, { amount: 44, reason: 'daily_chest_unlock' });
+  db.write('users/A/meta/profile', { userXP: 144 }, { merge: true });
+  await reopened.root.flushProfileIntents();
+  assert.equal(db.profile().dailyLootState.lockedXP, 0);
+  assert.equal(db.profile().userXP, 144);
+  assert.equal(store.getItem(earlier.key), null);
+  assert.equal(db.docs.get(earlier.receipt).result.reason, 'xp-not-confirmed');
+  assert.equal(db.docs.get('users/A/meta/xp_event_profile_sync_v1_' + encodeURIComponent('repair:chest-v1:old-chest-resolution')).result.applied, true);
+  assert.equal(status.profile('A').pending, 0);
 });

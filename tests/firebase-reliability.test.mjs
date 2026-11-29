@@ -34,6 +34,10 @@ test('quota, service interruption, local connectivity and rejection are distinct
   assert.equal(api.classify({ code: 'resource-exhausted', message: 'Too much contention' }).reason, 'capacity');
   assert.equal(api.classify(wrapped({ code: 'permission-denied' })).temporary, false);
   assert.equal(api.classify({ code: 'firestore/unavailable' }).reason, 'service');
+  const concurrent = { code: 'failed-precondition', message: 'The stored version (123) does not match the required base version.' };
+  assert.equal(api.classify(concurrent).reason, 'contention');
+  assert.equal(api.pause(concurrent), 0);
+  assert.equal(api.classify({ code: 'failed-precondition', message: 'The query requires an index.' }).temporary, false);
   root.navigator.onLine = false;
   assert.throws(() => api.assertAvailable(), { code: 'offline' });
 });
@@ -52,7 +56,7 @@ test('the sync banner shows the offline notice and resumes ordinary background w
   h.root.LootLinguaOperations.setSyncSource('test', () => ({ pending }));
   h.root.navigator.onLine = false;
   vm.runInContext(read('sync-status.js'), h.context);
-  assert.equal(bar.dataset.state, 'pending');
+  assert.equal(bar.dataset.state, 'unavailable');
   assert.equal(bar.querySelector('button').hidden, true);
   h.root.navigator.onLine = true;
   h.root.LootLinguaOperations.syncNotify();

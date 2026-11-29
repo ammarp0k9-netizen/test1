@@ -194,21 +194,25 @@ function getXPEventLogStorageKey() {
 function getPendingXPEventsStorageKey() {
   return `${PENDING_XP_EVENTS_KEY}_${getStorageUserId()}`;
 }
-window.LootLinguaOperations?.setSyncSource?.('xp', uid => ({
-  pending: (loadJSON(`${PENDING_XP_EVENTS_KEY}_${uid}`, []) || []).length,
-}));
+const readPendingXP = uid => {
+  const pending = loadJSON(uid ? `${PENDING_XP_EVENTS_KEY}_${uid}` : getPendingXPEventsStorageKey(), []);
+  return Array.isArray(pending) ? pending : [];
+};
+window.LootLinguaOperations?.setSyncSource?.('xp', uid => {
+  const pending = readPendingXP(uid);
+  const rejected = pending.filter(event => event.rejected);
+  return { pending: pending.length - rejected.length, rejected: rejected.length,
+    rejections: rejected.map(event => ({ scope: 'xp', type: event.reason, reason: event.rejected })) };
+});
 
 function queuePendingXPEvent(amount, reason, metadata) {
   if (!metadata?.queueOnFailure || !metadata.eventId) return;
   const key = getPendingXPEventsStorageKey();
-  const pending = loadJSON(key, []);
+  const pending = readPendingXP();
   if (pending.some(event => event?.eventId === metadata.eventId)) return;
   try { saveJSON(key, [...pending, {
-    amount,
-    reason,
-    eventId: metadata.eventId,
-    wordKey: metadata.wordKey || '',
-    sessionId: metadata.sessionId || '',
+    amount, reason, eventId: metadata.eventId,
+    wordKey: metadata.wordKey || '', sessionId: metadata.sessionId || '',
   }]);
     window.LootLinguaOperations?.syncStorageFailure?.(getStorageUserId(), 'xp', false);
   } catch (error) {
@@ -217,26 +221,53 @@ function queuePendingXPEvent(amount, reason, metadata) {
   }
 }
 
+function finishPendingXP(eventId, reason, failure) {
+  const pending = readPendingXP();
+  if (!pending.some(event => event.eventId === eventId)) return;
+  const next = failure
+    ? pending.map(event => event.eventId === eventId ? { ...event, rejected: failure } : event)
+    : pending.filter(event => event.eventId !== eventId);
+  try {
+    saveJSON(getPendingXPEventsStorageKey(), next);
+    window.LootLinguaOperations?.syncStorageFailure?.(getStorageUserId(), 'xp', false);
+  } catch (_) {
+    window.LootLinguaOperations?.syncStorageFailure?.(getStorageUserId(), 'xp', true);
+    return;
+  }
+  if (failure) window.LootLinguaOperations?.diagnostic?.('sync-xp-outcome', { type: reason, reason: failure, state: 'rejected' });
+}
+
+let xpRetryTimer;
+function scheduleXPRetry(delay = 5000) {
+  clearTimeout(xpRetryTimer);
+  if (window.navigator?.onLine === false || !readPendingXP().some(event => !event.rejected)) return;
+  const owner = captureXPAwardOwner();
+  xpRetryTimer = setTimeout(() => {
+    if (isXPAwardOwnerCurrent(owner)) void window.retryPendingXPEvents();
+  }, Math.max(delay, window.LootLinguaCloudBackoff?.remaining?.() || 0));
+}
+
 async function retryPendingXPEvents() {
   const owner = captureXPAwardOwner();
-  const key = getPendingXPEventsStorageKey();
-  const pending = loadJSON(key, []);
-  if (!Array.isArray(pending) || !pending.length) return;
-  if (window.LootLinguaCloudBackoff?.reason?.()) return;
+  const pending = readPendingXP().filter(event => !event.rejected);
+  if (!pending.length) return;
+  if (window.LootLinguaCloudBackoff?.reason?.()) { scheduleXPRetry(); return; }
   const operations = window.LootLinguaOperations;
   operations?.syncActivity?.(owner.uid, 'xp', { active: true });
   try {
-    const confirmed = new Set();
     for (const event of pending) {
       if (!isXPAwardOwnerCurrent(owner)) return;
-      const metadata = { ...event, queueOnFailure: false };
+      const metadata = { ...event, queueOnFailure: false, contentionRetried: true };
       await awardXP(event.amount, event.reason, metadata);
       if (!isXPAwardOwnerCurrent(owner)) return;
-      if (metadata.awardStatus === 'awarded' || metadata.awardStatus === 'duplicate') confirmed.add(event.eventId);
+      if (metadata.awardStatus === 'invalid' && !readPendingXP().some(row => row.eventId === event.eventId && row.rejected)) {
+        finishPendingXP(event.eventId, event.reason, 'invalid-reward');
+      }
+      if (event.reason !== 'daily_chest_unlock' && ['awarded', 'duplicate'].includes(metadata.awardStatus)) {
+        finishPendingXP(event.eventId, event.reason);
+      }
       if (window.LootLinguaCloudBackoff?.reason?.()) break;
     }
-    if (!isXPAwardOwnerCurrent(owner)) return;
-    if (confirmed.size) saveJSON(key, loadJSON(key, []).filter(event => !confirmed.has(event.eventId)));
   } finally {
     operations?.syncActivity?.(owner.uid, 'xp', {});
   }
@@ -252,11 +283,12 @@ window.addEventListener('online', () => {
   window.retryPendingXPEvents();
   evaluateChestXPUnlock();
 });
-let xpCapacityRetry;
-window.addEventListener('lootlingua:cloud-capacity-change', () => {
-  clearTimeout(xpCapacityRetry);
-  if (!loadJSON(getPendingXPEventsStorageKey(), []).length) return;
-  xpCapacityRetry = setTimeout(() => window.retryPendingXPEvents(), Math.max(800, window.LootLinguaCloudBackoff?.remaining() || 0));
+window.addEventListener('lootlingua:cloud-capacity-change', () => scheduleXPRetry(800));
+window.addEventListener('storage', event => {
+  if (event.key === getPendingXPEventsStorageKey()) {
+    window.LootLinguaOperations?.syncNotify?.();
+    scheduleXPRetry();
+  }
 });
 
 function recordXPEvent(reason, amount, metadata = {}) {
@@ -271,7 +303,7 @@ function recordXPEvent(reason, amount, metadata = {}) {
     sessionId: String(metadata.sessionId || ''),
   };
   saveJSON(storageKey, [event, ...(Array.isArray(current) ? current : [])].slice(0, 80));
-  console.info('[LootLingua XP]', event);
+  window.LootLinguaOperations?.diagnostic?.('xp-event-confirmed', { type: reason, amount });
 }
 
 function hasLocalXPEvent(eventId) {
@@ -305,7 +337,8 @@ async function awardXP(amount, reason, metadata = {}) {
   if (!value || !eventId || !XP_ALLOWED_REASONS.has(reason)) return 0;
   const fixedAmount = XP_REASON_AMOUNTS[reason];
   if ((fixedAmount && value !== fixedAmount) || (reason === 'daily_chest_unlock' && value > 50)) return 0;
-  if (hasLocalXPEvent(eventId)) {
+  const chest = reason === 'daily_chest_unlock';
+  if (hasLocalXPEvent(eventId) && !(chest && owner.uid)) {
     metadata.awardStatus = 'duplicate';
     return 0;
   }
@@ -324,6 +357,18 @@ async function awardXP(amount, reason, metadata = {}) {
         queuePendingXPEvent(value, reason, metadata);
         return 0;
       }
+      if (chest) {
+        if (readPendingXP().some(event => event.eventId === eventId && event.rejected)) return 0;
+        queuePendingXPEvent(value, reason, metadata);
+        window.LootLinguaCloudBackoff?.assertAvailable?.();
+        const profile = await window.flushProfileIntents?.();
+        if (!isXPAwardOwnerCurrent(owner)) return 0;
+        if (profile?.saved !== true) {
+          metadata.awardStatus = 'unavailable';
+          if (profile?.deferred || !profile) scheduleXPRetry();
+          return 0;
+        }
+      }
       const result = await window.claimXPEventInCloud({
         eventId,
         amount: value,
@@ -334,6 +379,13 @@ async function awardXP(amount, reason, metadata = {}) {
       if (!isXPAwardOwnerCurrent(owner)) {
         metadata.awardStatus = 'unavailable';
         return 0;
+      }
+      if (chest && (result?.awarded || result?.duplicate)) {
+        finishPendingXP(eventId, reason);
+        if (result.dailyLootState) window.acceptConfirmedDailyChestXP?.(result.dailyLootState, eventId);
+        window.dispatchEvent(new CustomEvent('lootlingua:chest-xp-confirmed'));
+      } else if (chest && result?.invalid) {
+        finishPendingXP(eventId, reason, result.reason || 'invalid-reward');
       }
       if (!result?.awarded) {
         metadata.awardStatus = result?.duplicate ? 'duplicate' : result?.invalid ? 'invalid' : 'unavailable';
@@ -363,8 +415,16 @@ async function awardXP(amount, reason, metadata = {}) {
   } catch (error) {
     metadata.awardStatus = 'unavailable';
     if (!isXPAwardOwnerCurrent(owner)) return 0;
-    queuePendingXPEvent(value, reason, metadata);
-    console.warn('[LootLingua XP] award failed', { eventId, reason, error: error?.message || error });
+    const backoff = window.LootLinguaCloudBackoff;
+    const failure = backoff?.classify(error);
+    if (failure?.temporary) {
+      backoff.pause(error);
+      queuePendingXPEvent(value, reason, metadata);
+      if (!metadata.contentionRetried || failure.reason !== 'contention') scheduleXPRetry(failure.reason === 'contention' ? 12000 : 5000);
+    } else if (chest && failure) finishPendingXP(eventId, reason, failure.reason);
+    else queuePendingXPEvent(value, reason, metadata);
+    window.LootLinguaOperations?.diagnostic?.('sync-xp-outcome', { type: reason, reason: failure?.reason || 'unexpected',
+      state: failure?.temporary ? 'deferred' : 'rejected' });
     return 0;
   } finally {
     xpAwardsInFlight.delete(inFlightKey);

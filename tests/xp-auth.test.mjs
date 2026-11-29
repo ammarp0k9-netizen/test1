@@ -9,8 +9,7 @@ const rewards = xp.slice(xp.indexOf('const XP_ECONOMY_VERSION'), xp.indexOf('fun
 const event = (eventId = 'shared') => ({ amount: 8, reason: 'word_mastered_first', eventId });
 async function flush() { for (let i = 0; i < 12; i++) await Promise.resolve(); }
 
-function harness() {
-  const values = new Map();
+function harness(values = new Map()) {
   const writes = [];
   const requests = [];
   const warnings = [];
@@ -19,10 +18,12 @@ function harness() {
   const claim = (kind, payload) => new Promise((resolve, reject) => {
     requests.push({ kind, payload, uid: root.auth.currentUser.uid, resolve, reject });
   });
+  root.dispatchEvent = () => {};
   root.claimXPEventInCloud = (payload) => claim('single', payload);
   root.claimXPEventsInCloud = (payload) => claim('batch', payload);
   const context = vm.createContext({
     window: root, Date, Number, Math, JSON, Set, Map,
+    setTimeout: () => 1, clearTimeout() {}, CustomEvent: class {},
     console: { info() {}, warn: (...args) => warnings.push(args) },
     getStorageUserId: () => root.auth.currentUser?.uid || 'guest',
     hasSignedInUser: () => Boolean(root.auth.currentUser),
@@ -56,6 +57,9 @@ function harness() {
       if (status === 'failure') { request.reject(new Error('offline')); return; }
       const outcome = status === 'awarded' ? { awarded: true } : { awarded: false, duplicate: true };
       request.resolve(request.kind === 'single' ? { ...outcome, userXP } : { results: [outcome], userXP });
+    },
+    grantChest() {
+      return vm.runInContext("awardXP(44, 'daily_chest_unlock', { eventId: 'daily_chest_unlock:123', queueOnFailure: true })", context);
     },
     retry() { return root.retryPendingXPEvents(); },
     pending(uid) { return JSON.parse(values.get(`lootlinguaPendingXpEvents_${uid}`) || '[]'); },
@@ -172,4 +176,32 @@ test('current rewards retain their documented amount and durable duplicate behav
   assert.equal(await h.grant('batch', again).then((result) => result.total), 0);
   assert.equal(again.awardStatus, 'duplicate');
   assert.equal(h.requests.length, 1);
+});
+
+test('a 44 XP chest is staged before Firestore and resumes after reopening without optimistic XP', async () => {
+  const first = harness();
+  first.root.flushProfileIntents = async () => ({ saved: true });
+  first.root.LootLinguaCloudBackoff = {
+    assertAvailable() { throw Object.assign(new Error('offline'), { code: 'offline' }); },
+    classify: () => ({ reason: 'offline', temporary: true }), pause() {},
+  };
+  assert.equal(await first.grantChest(), 0);
+  assert.equal(first.xp, 100);
+  assert.equal(first.requests.length, 0);
+  assert.equal(first.pending('A')[0].amount, 44);
+
+  const reopened = harness(first.values);
+  reopened.root.flushProfileIntents = async () => ({ saved: true });
+  let confirmed;
+  reopened.root.acceptConfirmedDailyChestXP = (state, id) => { confirmed = [state, id]; };
+  const retry = reopened.retry();
+  await flush();
+  assert.equal(reopened.requests.length, 1);
+  reopened.requests[0].resolve({ duplicate: true, userXP: 144, dailyLootState: { lockedXP: 0 } });
+  await retry;
+  assert.equal(reopened.xp, 144);
+  assert.deepEqual(reopened.pending('A'), []);
+  assert.deepEqual(confirmed, [{ lockedXP: 0 }, 'daily_chest_unlock:123']);
+  await reopened.retry();
+  assert.equal(reopened.requests.length, 1);
 });

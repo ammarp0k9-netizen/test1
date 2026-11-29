@@ -74,11 +74,14 @@ test('late acknowledgement cannot erase a different pending chest or newer unrel
   assert.equal(await h.claim(), true); assert.equal(h.states.get('a').streak, 9);
 });
 
-test('signed-in chest XP waits for pending profile work and does not claim after a failed or stale flush', async () => {
+test('signed-in chest passes a durable reward request to XP and ignores a stale account response', async () => {
   const h = harness(); h.root.auth = { currentUser: { uid: 'a' } };
-  h.root.flushProfileIntents = async () => ({ saved: false });
-  assert.equal(await h.claim(), false); assert.equal(h.calls.claims, 0);
-  const gate = deferred(); h.root.flushProfileIntents = () => gate.promise;
-  const first = h.claim(); h.switchOwner('b'); gate.resolve({ saved: true });
-  assert.equal(await first, false); assert.equal(h.calls.claims, 0);
+  const gate = deferred();
+  h.context.awardXP = async (_amount, _reason, metadata) => {
+    assert.equal(metadata.queueOnFailure, true);
+    metadata.awardStatus = await gate.promise;
+    return 20;
+  };
+  const first = h.claim(); h.switchOwner('b'); gate.resolve('awarded');
+  assert.equal(await first, false);
 });

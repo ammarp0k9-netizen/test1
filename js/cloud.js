@@ -2017,66 +2017,90 @@
     if (!user || !eventId || !amount) return { awarded: false, duplicate: false };
     const eventRef = doc(db, "users", user.uid, "meta", `xp_event_${eventId}`);
     const profileRef = doc(db, "users", user.uid, "meta", "profile");
-    return runTransaction(db, async (transaction) => {
-      const eventSnap = await transaction.get(eventRef);
-      const profileSnap = await transaction.get(profileRef);
-      const currentXP = Math.max(
-        Number(profileSnap.data()?.userXP) || 0,
-        Number(payload.baselineXP) || 0
-      );
-      const savedLoot = profileSnap.data()?.dailyLootState || {};
-      const savedLockId = Number(savedLoot.lockStartedAt) || Number(savedLoot.lastOpenAt) || 0;
-      const resolvesCurrentChest = reason === 'daily_chest_unlock' &&
-        eventId === `daily_chest_unlock:${savedLockId}` && amount === (Number(savedLoot.lockedXP) || 0);
-      const resolvedLoot = () => ({ ...savedLoot, lockedXP: 0, lockStartedAt: 0,
-        lockResolvedAt: Date.now(), lockMasteredWordIds: [], lockHighAccuracyQuizIds: [] });
-      if (eventSnap.exists()) {
-        // Repair a legacy acknowledged claim only while its original lock is
-        // still current; a different/newer chest must never be cleared.
-        const claim = eventSnap.data() || {};
-        if (resolvesCurrentChest && claim.reason === reason && Number(claim.amount) === amount) {
-          transaction.set(profileRef, {
-            dailyLootState: resolvedLoot(), updatedAt: new Date(),
-            _syncRevision: (Number(profileSnap.data()?._syncRevision) || 0) + 1,
-          }, { merge: true });
+    const generation = Number(window.__lootlinguaAuthGeneration) || 0;
+    const current = () => auth.currentUser?.uid === user.uid && (Number(window.__lootlinguaAuthGeneration) || 0) === generation;
+    const backoff = window.LootLinguaCloudBackoff;
+    const claim = () => {
+      backoff?.assertAvailable();
+      if (!current()) return { awarded: false, stale: true };
+      return runTransaction(db, async (transaction) => {
+        const [eventSnap, profileSnap] = await Promise.all([transaction.get(eventRef), transaction.get(profileRef)]);
+        if (!current()) throw Object.assign(new Error('XP claim account changed.'), { code: 'auth/identity-changed' });
+        const currentXP = Math.max(
+          Number(profileSnap.data()?.userXP) || 0,
+          reason === 'daily_chest_unlock' ? 0 : Number(payload.baselineXP) || 0
+        );
+        const savedLoot = profileSnap.data()?.dailyLootState || {};
+        const savedLockId = Number(savedLoot.lockStartedAt) || Number(savedLoot.lastOpenAt) || 0;
+        const resolvesCurrentChest = reason === 'daily_chest_unlock' &&
+          eventId === `daily_chest_unlock:${savedLockId}` && amount === (Number(savedLoot.lockedXP) || 0);
+        const resolvedAt = Date.now();
+        const resolvedLoot = () => ({ ...savedLoot, lockedXP: 0, lockStartedAt: 0,
+          lockResolvedAt: resolvedAt, lockMasteredWordIds: [], lockHighAccuracyQuizIds: [] });
+        if (eventSnap.exists()) {
+          // Repair a legacy acknowledged claim only while its original lock is
+          // still current; a different/newer chest must never be cleared.
+          const claim = eventSnap.data() || {};
+          if (claim.reason !== reason || Number(claim.amount) !== amount) {
+            return { awarded: false, invalid: true, reason: 'xp-receipt-conflict', userXP: currentXP };
+          }
+          if (resolvesCurrentChest) {
+            transaction.set(profileRef, {
+              dailyLootState: resolvedLoot(), updatedAt: new Date(),
+              _syncRevision: (Number(profileSnap.data()?._syncRevision) || 0) + 1,
+            }, { merge: true });
+          }
+          return { awarded: false, duplicate: true, userXP: currentXP, dailyLootState: resolvesCurrentChest ? resolvedLoot() : savedLoot };
         }
-        return { awarded: false, duplicate: true, userXP: currentXP };
-      }
-      const fixedAmounts = {
-        word_transition_new_learning: 2,
-        word_transition_learning_reviewing: 4,
-        word_mastered_first: 8,
-        word_remastered: 3,
-      };
-      const transitionSuffixes = {
-        word_transition_new_learning: ':new_learning',
-        word_transition_learning_reviewing: ':learning_reviewing',
-        word_mastered_first: ':reviewing_mastered',
-        word_remastered: ':remastered:1',
-      };
-      const expectedAmount = fixedAmounts[reason];
-      let valid = Boolean(expectedAmount && amount === expectedAmount &&
-        eventId.startsWith('word_transition:') && eventId.endsWith(transitionSuffixes[reason]));
-      if (reason === 'daily_chest_unlock') {
-        valid = amount > 0 && amount <= 50 && resolvesCurrentChest;
-      }
-      if (!valid) return { awarded: false, duplicate: false, invalid: true, userXP: currentXP };
-      const nextXP = currentXP + amount;
-      transaction.set(eventRef, {
-        amount,
-        reason,
-        xpEconomyVersion: Number(payload.xpEconomyVersion) || 2,
-        createdAt: new Date(),
+        const fixedAmounts = {
+          word_transition_new_learning: 2,
+          word_transition_learning_reviewing: 4,
+          word_mastered_first: 8,
+          word_remastered: 3,
+        };
+        const transitionSuffixes = {
+          word_transition_new_learning: ':new_learning',
+          word_transition_learning_reviewing: ':learning_reviewing',
+          word_mastered_first: ':reviewing_mastered',
+          word_remastered: ':remastered:1',
+        };
+        const expectedAmount = fixedAmounts[reason];
+        let valid = Boolean(expectedAmount && amount === expectedAmount &&
+          eventId.startsWith('word_transition:') && eventId.endsWith(transitionSuffixes[reason]));
+        if (reason === 'daily_chest_unlock') {
+          valid = amount > 0 && amount <= 50 && resolvesCurrentChest;
+        }
+        if (!valid) return { awarded: false, duplicate: false, invalid: true, userXP: currentXP,
+          reason: reason === 'daily_chest_unlock' ? 'chest-changed' : 'invalid-reward' };
+        const nextXP = currentXP + amount;
+        transaction.set(eventRef, {
+          amount,
+          reason,
+          xpEconomyVersion: Number(payload.xpEconomyVersion) || 2,
+          createdAt: new Date(),
+        });
+        transaction.set(profileRef, {
+          userXP: nextXP,
+          xpEconomyVersion: Number(payload.xpEconomyVersion) || 2,
+          _syncRevision: (Number(profileSnap.data()?._syncRevision) || 0) + 1,
+          ...(reason === 'daily_chest_unlock' ? { dailyLootState: resolvedLoot() } : {}),
+          updatedAt: new Date(),
+        }, { merge: true });
+        return { awarded: true, duplicate: false, userXP: nextXP, dailyLootState: reason === 'daily_chest_unlock' ? resolvedLoot() : undefined };
       });
-      transaction.set(profileRef, {
-        userXP: nextXP,
-        xpEconomyVersion: Number(payload.xpEconomyVersion) || 2,
-        _syncRevision: (Number(profileSnap.data()?._syncRevision) || 0) + 1,
-        ...(reason === 'daily_chest_unlock' ? { dailyLootState: resolvedLoot() } : {}),
-        updatedAt: new Date(),
-      }, { merge: true });
-      return { awarded: true, duplicate: false, userXP: nextXP };
-    });
+    };
+    const attempt = async () => {
+      try { return await claim(); }
+      catch (error) {
+        if (backoff?.classify(error).reason !== 'contention' || !current()) throw error;
+        await new Promise(resolve => setTimeout(resolve, 300 + Math.floor(Math.random() * 200)));
+        return claim();
+      }
+    };
+    if (reason === 'daily_chest_unlock' && window.navigator?.locks) {
+      return window.navigator.locks.request('lootlingua:profile-flush:' + user.uid, attempt);
+    }
+    return attempt();
   };
 
   window.listenCustomWorldWordsFromCloud = function(worldId) {

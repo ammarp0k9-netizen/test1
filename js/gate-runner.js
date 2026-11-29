@@ -53,9 +53,15 @@
     const value = Math.max(0, Math.floor(Number(amount) || 0));
     if (!value) return;
     if (window.auth?.currentUser) {
+      const intent = { type: 'wallet-delta', field: 'runnerCoins', amount: value,
+        eventId: eventId || window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}` };
+      if (typeof window.queueProfileIntent === 'function') {
+        try {
+          if (window.queueProfileIntent(intent)) return Promise.resolve({ saved: false, deferred: true });
+        } catch (_) { return Promise.resolve({ saved: false, applied: false }); }
+      }
       if (typeof window.commitProfileIntent !== 'function') return;
-      return window.commitProfileIntent({ type: 'wallet-delta', field: 'runnerCoins', amount: value,
-        eventId: eventId || window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}` }).catch(error => {
+      return window.commitProfileIntent(intent).catch(error => {
           console.warn('[Runner] Coin synchronization pending', error?.message || error);
           return { saved: false, applied: false };
         });

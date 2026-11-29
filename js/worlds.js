@@ -343,27 +343,24 @@ async function unlockChestXP(reason = '') {
   const isCurrent = () => getStorageUserId() === owner && (Number(window.__lootlinguaAuthGeneration) || 0) === generation;
   if (chestXPUnlockInFlight.has(operationKey)) return chestXPUnlockInFlight.get(operationKey);
   const operation = (async () => {
-  if (window.auth?.currentUser) {
-    if (typeof window.flushProfileIntents !== 'function') return false;
-    const pending = await window.flushProfileIntents();
-    if (!isCurrent() || pending?.saved !== true) return false;
-  }
   const state = getLootState();
   const amount = Number(state.lockedXP) || 0;
   if (amount <= 0) return false;
   const eventId = `daily_chest_unlock:${state.lockStartedAt || state.lastOpenAt || todayStr()}`;
-  const metadata = { eventId };
+  const metadata = { eventId, queueOnFailure: Boolean(window.auth?.currentUser) };
   const awarded = await awardXP(amount, 'daily_chest_unlock', metadata);
   if (!isCurrent() || !['awarded', 'duplicate'].includes(metadata.awardStatus)) return false;
   const current = getLootState();
   const currentEventId = `daily_chest_unlock:${current.lockStartedAt || current.lastOpenAt || todayStr()}`;
-  if (currentEventId !== eventId || Number(current.lockedXP) !== amount) return false;
-  current.lockedXP = 0;
-  current.lockStartedAt = 0;
-  current.lockResolvedAt = Date.now();
-  current.lockMasteredWordIds = [];
-  current.lockHighAccuracyQuizIds = [];
-  saveChestProgressState(current);
+  if (currentEventId !== eventId) return false;
+  if (!window.auth?.currentUser && Number(current.lockedXP) === amount) {
+    current.lockedXP = 0;
+    current.lockStartedAt = 0;
+    current.lockResolvedAt = Date.now();
+    current.lockMasteredWordIds = [];
+    current.lockHighAccuracyQuizIds = [];
+    saveChestProgressState(current);
+  }
   if (awarded > 0) {
     showXPBadge(awarded, 'dailyLootChest', false);
     showToast(`انفتح الxp المقفل!+${awarded} XP${reason ? ` — ${reason}` : ''}`, 'success', 5200);
@@ -378,6 +375,18 @@ async function unlockChestXP(reason = '') {
   }
 }
 
+window.acceptConfirmedDailyChestXP = function(saved, eventId) {
+  const local = getLootState();
+  const current = `daily_chest_unlock:${local.lockStartedAt || local.lastOpenAt || 0}`;
+  if (current !== eventId || !local.lockedXP || saved.lockedXP) return;
+  // The transaction already saved the authoritative chest. Avoid a second
+  // profile intent from the storage watcher for this acknowledgement.
+  const hydrating = window.__profileHydrating;
+  window.__profileHydrating = true;
+  try { saveChestProgressState({ ...local, ...saved }); }
+  finally { window.__profileHydrating = hydrating; }
+};
+
 function evaluateChestXPUnlock(state = getLootState()) {
   if ((Number(state.lockedXP) || 0) <= 0) return false;
   const mastered = new Set(state.lockMasteredWordIds || []).size;
@@ -386,6 +395,21 @@ function evaluateChestXPUnlock(state = getLootState()) {
   if (quizzes >= 2) return unlockChestXP('أكملت اختبارين بدقة عالية');
   return false;
 }
+
+let resumedChestXP;
+window.resumeDailyChestXP = function() {
+  const state = getLootState();
+  const identity = JSON.stringify([getStorageUserId(), window.__lootlinguaAuthGeneration, state.lockStartedAt || state.lastOpenAt]);
+  if (identity === resumedChestXP) return;
+  const unlock = evaluateChestXPUnlock(state);
+  if (!unlock) return;
+  resumedChestXP = identity;
+  void unlock.catch(() => {
+    window.LootLinguaOperations?.diagnostic?.('sync-xp-outcome', {
+      type: 'daily_chest_unlock', reason: 'local-recovery-failed', state: 'deferred',
+    });
+  });
+};
 
 function recordChestMasteredWords(wordIds) {
   const ids = [...(wordIds instanceof Set ? wordIds : new Set(wordIds || []))].filter(Boolean);

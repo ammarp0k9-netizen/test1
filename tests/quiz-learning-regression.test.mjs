@@ -568,13 +568,9 @@ function createFinishHarness({ fail = false, pending = false, notificationPermis
     vm.runInContext(notificationStoreSource, context);
     window.LootLinguaNotificationStore.switchOwner('uid-a');
     window.LootLinguaNotificationStore.registerCloudAdapter({
-      async writeRecords() {
+      async writeRecords(records) {
         learningStats.notificationAttempts += 1;
-        if (learningStats.notificationAttempts === 1) {
-          const error = new Error('Firestore BatchGetDocuments: Missing or insufficient permissions.');
-          error.code = 'permission-denied';
-          throw error;
-        }
+        for (const record of records) window.LootLinguaNotificationStore.rejectDeferredCloudRecord(record, 'uid-a', 'permission-denied');
         return true;
       },
     });
@@ -601,12 +597,10 @@ test('account Matching finish is single-flight and leaves loading on the complet
   assert.equal(harness.scheduled.filter((timer) => !timer.cleared).length, 1);
 });
 
-test('account Matching 10/10 completes when notification BatchGet/write is permission-denied and retries without duplicate learning', async () => {
+test('account Matching 10/10 completes when a notification write is denied and preserves the rejected record without retrying it', async () => {
   const harness = createFinishHarness({ notificationPermissionDenied: true });
   const result = await harness.context.finishQuizRun();
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(result.correctCount, 10);
   assert.equal(result.total, 10);
   assert.equal(harness.context.getFinishState(), 'completed');
@@ -617,8 +611,8 @@ test('account Matching 10/10 completes when notification BatchGet/write is permi
   assert.equal(harness.window.LootLinguaNotificationStore.deferredCloudWriteCount(), 1);
 
   assert.equal(await harness.window.LootLinguaNotificationStore.retryDeferredCloudWrites(), true);
-  assert.equal(harness.learningStats.notificationAttempts, 2);
-  assert.equal(harness.window.LootLinguaNotificationStore.deferredCloudWriteCount(), 0);
+  assert.equal(harness.learningStats.notificationAttempts, 1);
+  assert.equal(harness.window.LootLinguaNotificationStore.deferredCloudWriteCount(), 1);
   assert.equal(harness.commits, 1);
   assert.equal(harness.learningStats.xpTransitions, 1);
   assert.equal(harness.learningStats.evidenceWrites, 1);

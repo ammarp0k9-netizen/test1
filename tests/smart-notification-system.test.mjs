@@ -25,6 +25,8 @@ const [storeSource, engineSource, runtimeSource, cloudSource, coreSource, htmlSo
 function memoryStorage() {
   const values = new Map();
   return {
+    get length() { return values.size; },
+    key: index => [...values.keys()][index] ?? null,
     getItem: (key) => values.has(String(key)) ? values.get(String(key)) : null,
     setItem: (key, value) => values.set(String(key), String(value)),
     removeItem: (key) => values.delete(String(key)),
@@ -722,4 +724,38 @@ test('saved explicitly scoped gate notices are checked again on click while over
   h.root.hasActiveLearningQuiz = () => true;
   assert.equal(await h.root.handleNotificationAction('old'), false);
   assert.equal(opened, 1);
+});
+
+test('a legacy denied notification is checked once and cannot block a separate notification', async () => {
+  const denied = { id: 'legacy-chest', ownerId: 'A', kind: 'smart', notificationType: 'reminder.chest.ready',
+    occurrenceKey: 'daily-chest-legacy', status: 'active', title: 'كنزك جاهز', message: 'افتح الصندوق', createdAt: 100 };
+  const key = 'lootlingua:notification-sync:v1:A:legacy-chest';
+  const storage = memoryStorage();
+  storage.setItem(key, JSON.stringify({ record: denied, reason: 'permission-denied' }));
+  const first = loadSystem(storage);
+  const attempted = [];
+  first.store.switchOwner('A');
+  first.store.registerCloudAdapter({ async writeRecords(records) {
+    for (const record of records) {
+      attempted.push(record.id);
+      if (record.id === denied.id) first.store.rejectDeferredCloudRecord(record, 'A', 'permission-denied');
+    }
+    return true;
+  } });
+  await first.store.retryDeferredCloudWrites();
+  assert.deepEqual(attempted, [denied.id]);
+  assert.equal(JSON.parse(storage.getItem(key)).contractVersion, 1);
+
+  const reopened = loadSystem(storage);
+  reopened.store.switchOwner('A');
+  reopened.store.registerCloudAdapter({ async writeRecords(records) {
+    attempted.push(...records.map(record => record.id));
+    return true;
+  } });
+  reopened.store.upsert({ ...denied, title: 'كنزك ما زال جاهزًا' });
+  reopened.store.upsert({ ...denied, id: 'independent', occurrenceKey: 'independent-reminder' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(attempted, [denied.id, 'independent']);
+  assert.equal(reopened.store.deferredCloudWriteCount(), 1);
+  assert.equal(JSON.parse(storage.getItem(key)).reason, 'permission-denied');
 });

@@ -16,6 +16,8 @@
   const deferredFailures = new Map();
   const deferredPrefix = ownerId => `lootlingua:notification-sync:v1:${encodeURIComponent(ownerId)}:`;
   let cloudRetryTimer = null;
+  let cloudFlush = null;
+  let cloudFlushScheduled = false;
 
   function cleanText(value) {
     return String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -77,10 +79,8 @@
       `${notificationType || 'legacy.notice'}:${timeValue(source.createdAt || source.time) || Date.now()}`;
     const createdAt = timeValue(source.createdAt || source.time) || Date.now();
     const status = VALID_STATUSES.has(source.status) ? source.status : 'active';
-    const readAt = Math.max(
-      timeValue(source.readAt),
-      source.read === true ? (timeValue(source.updatedAt || source.time) || createdAt) : 0
-    );
+    const readAt = timeValue(source.readAt) ||
+      (source.read === true ? (timeValue(source.updatedAt || source.time) || createdAt) : 0);
     const message = cleanText(source.message || source.msg);
     const record = {
       id: cleanText(source.id) || deterministicId(ownerId, occurrenceKey),
@@ -90,7 +90,7 @@
       notificationType,
       occurrenceKey,
       actionGroup: cleanText(source.actionGroup),
-      priority: Math.max(0, Math.min(100, Number(source.priority) || 0)),
+      priority: Math.max(0, Math.min(100, Math.trunc(Number(source.priority) || 0))),
       severity: cleanText(source.severity) || 'normal',
       status,
       visualType: ['success', 'warning', 'danger', 'info'].includes(source.visualType || source.type)
@@ -256,7 +256,10 @@
     const normalizedOwner = cleanText(nextOwner) || 'guest';
     owner = normalizedOwner;
     records = readOwner(owner);
-    if (owner !== 'guest') restoreDeferred(owner);
+    if (owner !== 'guest') {
+      restoreDeferred(owner);
+      requestCloudFlush();
+    }
     persist();
     emit('owner-switch');
     return getAll();
@@ -308,7 +311,13 @@
         if (saved?.record?.ownerId !== ownerId || !saved.record.id) continue;
         const id = deferredCloudKey(ownerId, saved.record.id);
         deferredCloudWrites.set(id, mergePair(deferredCloudWrites.get(id), saved.record, ownerId));
-        if (saved.reason) deferredFailures.set(id, saved.reason);
+        if (saved.reason === 'permission-denied' && !saved.contractVersion && saved.record.kind === 'smart' &&
+            saved.record.occurrenceKey && saved.record.notificationType) {
+          // Check old smart records once using the fixed merge. The next
+          // permanent denial stays blocked across reloads and later edits.
+          localStorage.setItem(key, JSON.stringify({ record: saved.record, contractVersion: 1 }));
+          deferredFailures.delete(id);
+        } else if (saved.reason) deferredFailures.set(id, saved.reason);
       }
     } catch (error) { root.LootLinguaOperations?.syncStorageFailure?.(ownerId, 'notifications', true); }
   }
@@ -317,7 +326,8 @@
     (Array.isArray(values) ? values : []).forEach((record) => {
       const key = deferredCloudKey(ownerId, record?.id);
       const deferred = deferredCloudWrites.get(key);
-      if (!deferredFailures.has(key) && (!deferred || timeValue(deferred.updatedAt) <= timeValue(record?.updatedAt))) {
+      if (!deferredFailures.has(key) && (!deferred ||
+          JSON.stringify(deferred) === JSON.stringify(normalizeRecord(record, ownerId)))) {
         if (deferred) {
           try { localStorage.removeItem(deferredPrefix(ownerId) + encodeURIComponent(record.id)); }
           catch (_) { root.LootLinguaOperations?.syncStorageFailure?.(ownerId, 'notifications', true); return; }
@@ -335,25 +345,32 @@
       const key = deferredCloudKey(ownerId, deferredRecord.id);
       const merged = mergePair(deferredCloudWrites.get(key), deferredRecord, ownerId);
       try {
-        localStorage.setItem(deferredPrefix(ownerId) + encodeURIComponent(merged.id), JSON.stringify({ record: merged }));
+        const reason = deferredFailures.get(key);
+        localStorage.setItem(deferredPrefix(ownerId) + encodeURIComponent(merged.id), JSON.stringify({
+          record: merged, ...(reason ? { reason, contractVersion: 1 } : {}),
+        }));
         deferredCloudWrites.set(key, merged);
-        deferredFailures.delete(key);
         root.LootLinguaOperations?.syncStorageFailure?.(ownerId, 'notifications', false);
       } catch (error) { root.LootLinguaOperations?.syncStorageFailure?.(ownerId, 'notifications', true); }
     });
   }
 
-  function scheduleCloudRetry() {
-    if (cloudRetryTimer || typeof root.setTimeout !== 'function') return;
+  function scheduleCloudRetry(contentionRetried = false) {
+    if (cloudRetryTimer || typeof root.setTimeout !== 'function' || root.navigator?.onLine === false) return;
     cloudRetryTimer = root.setTimeout(() => {
       cloudRetryTimer = null;
-      retryDeferredCloudWrites();
+      retryDeferredCloudWrites(contentionRetried);
     }, Math.max(15000, root.LootLinguaCloudBackoff?.remaining?.() || 0));
   }
 
-  async function retryDeferredCloudWrites() {
-    if (!cloudAdapter?.writeRecords || owner === 'guest') return false;
-    const ownerId = owner;
+  async function flushDeferredNotifications(ownerId, contentionRetried) {
+    if (!cloudAdapter?.writeRecords || ownerId !== owner || ownerId === 'guest') return false;
+    if (root.navigator?.locks) {
+      for (const key of deferredCloudWrites.keys()) {
+        if (key.startsWith(ownerId + '\u0000')) { deferredCloudWrites.delete(key); deferredFailures.delete(key); }
+      }
+      restoreDeferred(ownerId);
+    }
     const pending = [...deferredCloudWrites.entries()]
       .filter(([key]) => key.startsWith(`${ownerId}\u0000`) && !deferredFailures.has(key))
       .map(([, record]) => record);
@@ -362,42 +379,54 @@
     root.LootLinguaOperations?.syncActivity?.(ownerId, 'notifications', { active: true });
     try {
       const saved = await cloudAdapter.writeRecords(pending);
-      if (saved === false) throw new Error('Notification cloud adapter did not accept the deferred write.');
+      if (owner !== ownerId) return false;
+      if (saved === false) throw Object.assign(new Error('Notification cloud adapter is unavailable.'), { code: 'unavailable' });
       clearDeferredCloudRecords(pending, ownerId);
       return true;
     } catch (error) {
-      if (!root.LootLinguaCloudBackoff?.classify?.(error).temporary) console.warn('[NotificationStore] Deferred cloud write retry failed.', error?.message || error);
-      scheduleCloudRetry();
+      const reason = root.LootLinguaCloudBackoff?.classify?.(error)?.reason || 'unexpected';
+      root.LootLinguaOperations?.diagnostic?.('sync-notification-batch', { state: 'deferred', reason, count: pending.length });
+      if (reason !== 'contention' || !contentionRetried) scheduleCloudRetry(reason === 'contention');
       return false;
     } finally {
       root.LootLinguaOperations?.syncActivity?.(ownerId, 'notifications', {});
     }
   }
 
-  function syncCloudRecords(values, label) {
-    if (!cloudAdapter?.writeRecords || owner === 'guest') return;
+  function retryDeferredCloudWrites(contentionRetried = false) {
+    if (cloudFlush || owner === 'guest') return cloudFlush;
     const ownerId = owner;
-    const outgoing = (Array.isArray(values) ? values : [])
-      .map((record) => normalizeRecord(record, ownerId));
-    if (root.LootLinguaOperations) deferCloudRecords(outgoing, ownerId);
-    Promise.resolve()
-      .then(() => cloudAdapter.writeRecords(outgoing))
-      .then((saved) => {
-        if (saved === false) throw new Error('Notification cloud adapter did not accept the write.');
-        clearDeferredCloudRecords(outgoing, ownerId);
-      })
-      .catch((error) => {
-        deferCloudRecords(outgoing, ownerId);
-        if (!root.LootLinguaCloudBackoff?.classify?.(error).temporary) console.warn(`[NotificationStore] ${label} deferred.`, error?.message || error);
-        scheduleCloudRetry();
+    const work = () => flushDeferredNotifications(ownerId, contentionRetried);
+    cloudFlush = Promise.resolve().then(() => root.navigator?.locks
+      ? root.navigator.locks.request('lootlingua:notification-write:' + ownerId, work) : work())
+      .finally(() => {
+        cloudFlush = null;
+        if (owner !== ownerId) requestCloudFlush();
       });
+    return cloudFlush;
+  }
+
+  function requestCloudFlush() {
+    if (cloudFlushScheduled) return;
+    cloudFlushScheduled = true;
+    Promise.resolve().then(async () => {
+      cloudFlushScheduled = false;
+      if (cloudFlush) await cloudFlush;
+      return retryDeferredCloudWrites();
+    }).catch(() => scheduleCloudRetry());
+  }
+
+  function syncCloudRecords(values) {
+    if (!cloudAdapter?.writeRecords || owner === 'guest' || !values.length) return;
+    deferCloudRecords(values, owner);
+    requestCloudFlush();
   }
 
   function rejectDeferredCloudRecord(record, ownerId, reason) {
     const key = deferredCloudKey(ownerId, record.id);
     const saved = deferredCloudWrites.get(key) || normalizeRecord(record, ownerId);
     try {
-      localStorage.setItem(deferredPrefix(ownerId) + encodeURIComponent(record.id), JSON.stringify({ record: saved, reason }));
+      localStorage.setItem(deferredPrefix(ownerId) + encodeURIComponent(record.id), JSON.stringify({ record: saved, reason, contractVersion: 1 }));
       deferredCloudWrites.set(key, saved);
       deferredFailures.set(key, reason);
       root.LootLinguaOperations?.syncNotify?.();
@@ -562,6 +591,7 @@
     refreshVisibility: () => emit('gate-access-changed'),
     registerCloudAdapter,
     retryDeferredCloudWrites,
+    queueLocalCloudRecords: syncCloudRecords,
     confirmDeferredCloudRecords: clearDeferredCloudRecords,
     rejectDeferredCloudRecord,
     deferredCloudWriteCount: () => deferredCloudWrites.size,
@@ -594,11 +624,11 @@
       const keys = [...deferredCloudWrites.keys()].filter(key => key.startsWith(`${uid}\u0000`));
       const rejected = keys.filter(key => deferredFailures.has(key));
       return { pending: keys.length - rejected.length, rejected: rejected.length,
-        rejections: rejected.map(key => ({ scope: 'notifications', reason: deferredFailures.get(key) })) };
+        rejections: rejected.map(key => ({ scope: 'notifications', type: deferredCloudWrites.get(key)?.notificationType, reason: deferredFailures.get(key) })) };
     });
   });
   root.addEventListener?.('online', () => { void retryDeferredCloudWrites(); });
-  root.addEventListener?.('lootlingua:cloud-capacity-change', scheduleCloudRetry);
+  root.addEventListener?.('lootlingua:cloud-capacity-change', () => scheduleCloudRetry());
 
   Object.defineProperty(root, 'LootLinguaNotificationStore', {
     value: API,

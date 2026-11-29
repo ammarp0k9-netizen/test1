@@ -7437,6 +7437,10 @@ body.treasure-mode #list {
   line-height: 1.45;
 }
 .sync-status-bar[hidden], .sync-status-bar [hidden], body.quiz-active .sync-status-bar { display: none; }
+.sync-status-bar[data-state="unavailable"], .quiz-sync-status[data-state="unavailable"] {
+  background: #f1f2f5;
+  color: #3d4554;
+}
 .sync-status-bar[data-state="active"] { background: #edf2ff; color: #243d73; }
 .sync-status-bar[data-state="success"] { background: #e4f5e8; color: #1a5231; }
 .sync-status-bar[data-state="error"] { background: #ffe8e6; color: #792d27; }

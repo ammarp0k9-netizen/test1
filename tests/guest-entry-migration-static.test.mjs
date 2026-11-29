@@ -267,9 +267,9 @@ test('profile persistence exposes the exact failed write and verifies migration 
   assert.match(profileSource, /const referencePath = `users\/\$\{owner\.uid\}\/meta\/profile`/);
   const synchronization = between(profileSource, 'async function transactProfileOutbox', 'window.flushProfileIntents =');
   assert.match(synchronization, /await runTransaction\(profileDb/);
-  assert.match(synchronization, /transaction\.set\(receiptRefs\[index\]/);
+  assert.match(synchronization, /transaction\.set\(needsRepair \? repairRefs\[repairIndex\] : receiptRefs\[index\]/);
   assert.match(synchronization, /transaction\.set\(reference, profile, \{ merge: true \}\)/);
-  assert.match(synchronization, /receipts\.some\(\(snap\) => !snap\.exists\(\)\)/);
+  assert.match(synchronization, /const validReceipt = .*receipt\.operationId === operation\.id/);
   assert.ok(synchronization.indexOf('if (options.verify === true)') < synchronization.indexOf('localStorage.removeItem(operation.key)'), 'outbox recovery is retained until the transactional receipt is verified');
   assert.match(profileSource, /knownSnapshot\.exists \? 'merge-update' : 'create-with-merge'/);
   assert.match(profileSource, /code: String\(error\?\.code/);

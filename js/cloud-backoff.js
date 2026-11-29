@@ -14,6 +14,11 @@
       if (['unavailable', 'deadline-exceeded', 'network-request-failed'].includes(code) && (!current.cause || !String(current.code).includes('/'))) {
         return { temporary: true, reason: root.navigator?.onLine === false ? 'offline' : 'service', code };
       }
+      const firestoreCode = String(current.code || '');
+      if (code === 'aborted' || (['failed-precondition', 'firestore/failed-precondition'].includes(firestoreCode) &&
+          /document(?:s)? (?:has |have )?changed (?:since|between)|(?:document|version) (?:version )?(?:mismatch|has changed)|(?:transaction|document).*\bconcurrent (?:write|update|modification)\b|the stored version(?: \([^)]*\))? does not match the required base version|too much contention/i.test(current.message || ''))) {
+        return { temporary: true, reason: 'contention', code };
+      }
       if (['permission-denied', 'unauthenticated', 'invalid-argument', 'failed-precondition', 'not-found'].includes(code)) {
         return { temporary: false, reason: code, code };
       }
@@ -35,7 +40,7 @@
   function remaining() { return Math.max(0, state.until - Date.now()); }
   function pause(error) {
     const failure = classify(error);
-    if (!failure.temporary || failure.reason === 'offline' || error?.capacityBackoff) return remaining();
+    if (!failure.temporary || ['offline', 'contention'].includes(failure.reason) || error?.capacityBackoff) return remaining();
     if (remaining()) return remaining();
     state.attempts++;
     state.reason = failure.reason;

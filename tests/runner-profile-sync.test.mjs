@@ -36,7 +36,7 @@ test('Runner guest wallet remains local and record changes use a maximum intent 
   assert.equal(account.intents[0].value, 25);
 });
 test('unavailable account sync does not fabricate a new local wallet balance', async () => {
-  const h = harness(); delete h.root.commitProfileIntent;
+  const h = harness(); delete h.root.commitProfileIntent; delete h.root.queueProfileIntent;
   h.api.RunnerCoinWallet.credit(10);
   assert.equal(h.values.get('lootlingua.runner.coins.v1'), '100'); assert.equal(h.intents.length, 0);
 });

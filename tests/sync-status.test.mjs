@@ -96,7 +96,7 @@ test('offline, local storage failures and rejections never report successful quo
   const dictionary = { pending: 1 };
   app.model.accounts.A = { dictionary };
   app.offline(true);
-  assert.equal(app.show(), 'pending');
+  assert.equal(app.show(), 'unavailable');
   app.offline(false);
   assert.equal(app.show(), '');
   app.operations.syncStorageFailure('A', 'dictionary', true);

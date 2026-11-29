@@ -39,8 +39,26 @@
       unexpected: 'راجع العملية في قسمها. ستتابع المزامنة للتغييرات المستقلة.', close: 'إغلاق حالة المزامنة',
       scopes: { dictionary: 'القاموس', 'custom-worlds': 'عالم خاص', 'custom-world-remove': 'حذف عالم خاص',
         'gate-lesson': 'حفظ الدرس', 'level-placement': 'إجابات التقييم', 'quiz-draft': 'مسودة الاختبار', 'quiz-result': 'نتيجة الاختبار',
-        entry: 'الأونبوردنج', profile: 'الملف الشخصي', notifications: 'الإشعارات' },
-      actions: { add: 'إضافة كلمة', edit: 'تعديل كلمة', remove: 'إزالة كلمة', 'remove-private': 'إزالة كلمة من عالم خاص', transfer: 'نسخ أو نقل كلمة' },
+        entry: 'الأونبوردنج', profile: 'الملف الشخصي', notifications: 'الإشعارات', xp: 'مكافأة نقاط الخبرة' },
+      reasons: {
+        'insufficient-balance': 'الرصيد المؤكّد غير كافٍ. تحقّق من الرصيد في متجر اللعبة، ثم أعد الشراء عندما يكفي.',
+        'invalid-bots-run': 'بيانات الجولة ناقصة. حُفظ سجلها على الجهاز للمراجعة. يمكنك لعب جولة جديدة.',
+        'invalid-wallet': 'تعذّر التحقق من مقدار العملات. حُفظت العملية للمراجعة، ويمكن متابعة اللعب.',
+        'invalid-counter': 'تعذّر التحقق من قيمة العداد. حُفظت العملية للمراجعة.',
+        'invalid-max': 'تعذّر التحقق من الرقم القياسي. حُفظت العملية للمراجعة.',
+        'invalid-reward': 'تعذّر التحقق من قيمة المكافأة. افتح الخزنة لمعرفة حالة الصندوق.',
+        'invalid-chest': 'تعذّر التحقق من بيانات الصندوق. افتح الخزنة وراجع الصندوق الحالي.',
+        'chest-changed': 'تغيّر الصندوق المرتبط بهذه المكافأة. راجع الصندوق الحالي في الخزنة.',
+        'xp-receipt-conflict': 'سجل المكافأة على الخادم يختلف عن الطلب المحفوظ. بقي الطلب للمراجعة.',
+        'notification-conflict': 'يوجد إشعار آخر بنفس المعرّف. يمكنك متابعة استخدام الإشعارات الأخرى.',
+        'profile/receipt-conflict': 'تعذّر مطابقة سجل الحفظ. بقيت العملية للمراجعة وتستمر بقية المزامنة.',
+      },
+      actions: { 'daily_chest_unlock': 'مكافأة XP للصندوق اليومي', 'loot-progress': 'فتح قفل الصندوق اليومي',
+        'loot-open': 'فتح الصندوق اليومي', 'treasure-training': 'صندوق التدريب', 'treasure-achievement': 'صندوق الإنجاز',
+        'treasure-open': 'استلام مكافأة الخزنة', 'treasure-recover': 'استرجاع صندوق الخزنة',
+        'bots-run': 'نتيجة جولة Loot Bots', 'bots-audio': 'إعدادات صوت Loot Bots', 'runner-purchase': 'شراء من متجر Gate Runner',
+        'wallet-delta': 'تحديث الرصيد', 'counter-delta': 'تحديث عداد النشاط', max: 'حفظ الرقم القياسي', quest: 'حفظ المهام اليومية',
+        'reminder.chest.ready': 'إشعار الكنز الجاهز', add: 'إضافة كلمة', edit: 'تعديل كلمة', remove: 'إزالة كلمة', 'remove-private': 'إزالة كلمة من عالم خاص', transfer: 'نسخ أو نقل كلمة' },
     },
     en: {
       waiting: 'Your progress is saved on this device.', quota: 'Changes will sync automatically when the quota resets.',
@@ -55,8 +73,26 @@
       unexpected: 'Review the action in its section. Other changes will keep syncing.', close: 'Dismiss sync status',
       scopes: { dictionary: 'Dictionary', 'custom-worlds': 'Private world', 'custom-world-remove': 'Private world removal',
         'gate-lesson': 'Lesson checkpoint', 'level-placement': 'Assessment answers', 'quiz-draft': 'Quiz checkpoint', 'quiz-result': 'Quiz result',
-        entry: 'Onboarding', profile: 'Profile', notifications: 'Notifications' },
-      actions: { add: 'Add a word', edit: 'Edit a word', remove: 'Remove a word', 'remove-private': 'Remove a private world word', transfer: 'Copy or move a word' },
+        entry: 'Onboarding', profile: 'Profile', notifications: 'Notifications', xp: 'XP reward' },
+      reasons: {
+        'insufficient-balance': 'Check the confirmed balance in the game shop and try buying again when you have enough.',
+        'invalid-bots-run': 'This run has incomplete data. Its record is kept for review. You can start another round.',
+        'invalid-wallet': 'The balance change could not be verified. It is kept for review. You can keep playing.',
+        'invalid-counter': 'The counter change could not be verified. It is kept for review.',
+        'invalid-max': 'The high score could not be verified. It is kept for review.',
+        'invalid-reward': 'The reward amount could not be verified. Open the vault to check the chest.',
+        'invalid-chest': 'The chest details could not be verified. Open the vault to check the current chest.',
+        'chest-changed': 'The chest for this reward has changed. Check the current chest in the vault.',
+        'xp-receipt-conflict': 'The cloud reward record differs from the saved request. The request is kept for review.',
+        'notification-conflict': 'Another notification has this ID. Other notifications can still sync.',
+        'profile/receipt-conflict': 'The receipt could not be matched. This change is kept for review while others keep syncing.',
+      },
+      actions: { 'daily_chest_unlock': 'Daily chest XP reward', 'loot-progress': 'Daily chest unlock',
+        'loot-open': 'Open daily chest', 'treasure-training': 'Training chest', 'treasure-achievement': 'Achievement chest',
+        'treasure-open': 'Claim vault reward', 'treasure-recover': 'Recover a vault chest',
+        'bots-run': 'Loot Bots run', 'bots-audio': 'Loot Bots audio settings', 'runner-purchase': 'Gate Runner shop purchase',
+        'wallet-delta': 'Balance change', 'counter-delta': 'Activity counter change', max: 'High score', quest: 'Daily quests',
+        'reminder.chest.ready': 'Chest ready notification', add: 'Add a word', edit: 'Edit a word', remove: 'Remove a word', 'remove-private': 'Remove a private world word', transfer: 'Copy or move a word' },
     },
   };
 
@@ -81,12 +117,12 @@
       kind = 'error'; heading = text.rejected;
       if (reason === 'private-disposition') heading = text.choice;
       message = reason === 'private-disposition' ? text.choiceCopy
-        : ['permission-denied', 'unauthenticated'].includes(reason) ? text.denied
-        : ['invalid-argument', 'failed-precondition', 'not-found'].includes(reason) ? text.invalid : text.unexpected;
+        : text.reasons[reason] || (['permission-denied', 'unauthenticated'].includes(reason) ? text.denied
+        : ['invalid-argument', 'failed-precondition', 'not-found'].includes(reason) ? text.invalid : text.unexpected);
       const description = text.actions[rejection?.type] || text.scopes[rejection?.scope];
       if (description) message = description + (rejection.name ? ` «${rejection.name}»` : '') + '. ' + message;
     } else if (status?.pending && unavailable) {
-      kind = 'pending'; heading = text.waiting; message = text[unavailable] || text.service;
+      kind = unavailable === 'quota' ? 'pending' : 'unavailable'; heading = text.waiting; message = text[unavailable] || text.service;
     } else if (recovering && !unavailable && (status?.pending || status?.active)) {
       kind = 'active'; heading = text.active; message = text.activeCopy;
     }
