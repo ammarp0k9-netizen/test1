@@ -1,0 +1,79 @@
+{
+  "checks": [
+    {
+      "name": "world clipping prevents edge trails",
+      "trails": [
+        {
+          "version": "before",
+          "changedMarginPixels": 296
+        },
+        {
+          "version": "after",
+          "changedMarginPixels": 0
+        }
+      ]
+    },
+    {
+      "name": "native fullscreen capability in this test browser",
+      "result": "unavailable"
+    },
+    {
+      "name": "fullscreen API double: owned fullscreen/orientation released; pending open cannot leak after close",
+      "passed": true
+    },
+    {
+      "name": "new fire button is phone-only, including after resizing",
+      "passed": true
+    },
+    {
+      "name": "native multitouch movement/fire/release and rotation",
+      "passed": true
+    },
+    {
+      "name": "catalog avatar selection reveals the preview on phone and desktop",
+      "passed": true
+    }
+  ],
+  "views": [
+    {
+      "sideways": true,
+      "coarse": true,
+      "width": 695,
+      "height": 340,
+      "rect": {
+        "left": 6,
+        "right": 346,
+        "top": 6,
+        "bottom": 701
+      },
+      "x": 410.5
+    },
+    {
+      "sideways": false,
+      "coarse": true,
+      "width": 695,
+      "height": 340,
+      "rect": {
+        "left": 6,
+        "right": 701,
+        "top": 44,
+        "bottom": 384
+      },
+      "x": 410.5
+    },
+    {
+      "sideways": true,
+      "coarse": true,
+      "width": 419,
+      "height": 270,
+      "rect": {
+        "left": 6,
+        "right": 276,
+        "top": 6,
+        "bottom": 425
+      },
+      "x": 366
+    }
+  ],
+  "errors": []
+}

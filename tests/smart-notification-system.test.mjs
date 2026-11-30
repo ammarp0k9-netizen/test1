@@ -743,8 +743,11 @@ test('a legacy denied notification is checked once and cannot block a separate n
     return true;
   } });
   await first.store.retryDeferredCloudWrites();
+  assert.deepEqual(attempted, [], 'a cached rejection waits for an authoritative owner snapshot');
+  first.store.recheckLegacyCloudRejections('A');
+  await first.store.retryDeferredCloudWrites();
   assert.deepEqual(attempted, [denied.id]);
-  assert.equal(JSON.parse(storage.getItem(key)).contractVersion, 1);
+  assert.equal(JSON.parse(storage.getItem(key)).contractVersion, 2);
 
   const reopened = loadSystem(storage);
   reopened.store.switchOwner('A');
@@ -753,9 +756,29 @@ test('a legacy denied notification is checked once and cannot block a separate n
     return true;
   } });
   reopened.store.upsert({ ...denied, title: 'كنزك ما زال جاهزًا' });
+  reopened.store.recheckLegacyCloudRejections('A');
   reopened.store.upsert({ ...denied, id: 'independent', occurrenceKey: 'independent-reminder' });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(attempted, [denied.id, 'independent']);
   assert.equal(reopened.store.deferredCloudWriteCount(), 1);
   assert.equal(JSON.parse(storage.getItem(key)).reason, 'permission-denied');
+});
+
+test('legacy notification revalidation is owner-scoped and keeps the record if persistence fails', () => {
+  const record = { id: 'blocked', ownerId: 'A', kind: 'legacy', status: 'active', message: 'Notice', createdAt: 100 };
+  const disk = memoryStorage(), key = 'lootlingua:notification-sync:v1:A:blocked';
+  disk.setItem(key, JSON.stringify({ record, reason: 'permission-denied', contractVersion: 1 }));
+  const h = loadSystem(disk); h.store.switchOwner('A');
+  h.store.recheckLegacyCloudRejections('B');
+  assert.equal(JSON.parse(disk.getItem(key)).reason, 'permission-denied');
+  const put = disk.setItem; let failed = false;
+  h.root.LootLinguaOperations = { syncStorageFailure: () => { failed = true; } };
+  disk.setItem = () => { throw Error('storage unavailable'); };
+  h.store.recheckLegacyCloudRejections('A');
+  assert.equal(failed, true); assert.equal(JSON.parse(disk.getItem(key)).reason, 'permission-denied');
+  assert.equal(h.store.deferredCloudWriteCount(), 1);
+  disk.setItem = put;
+  h.store.recheckLegacyCloudRejections('A');
+  assert.equal(JSON.parse(disk.getItem(key)).contractVersion, 2);
+  assert.equal(h.store.deferredCloudWriteCount(), 1, 'the record stays queued until its transaction confirms it');
 });

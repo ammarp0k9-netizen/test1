@@ -46,7 +46,7 @@
 .llr-status:empty { display: none; }
 .llr-status[data-tone="wrong"] { background: #3c1823eb; color: #ffd0c5; }
 .llr-status[data-tone="hint"] { background: #092432ee; color: #ffe5ac; border: 1px solid #b99b60; }
-.llr-screen { position: absolute; z-index: 5; inset: 0; padding: clamp(16px,4vw,40px); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; text-align: center; direction: rtl; background: linear-gradient(#05131ee8,#0a2535eb); overflow-y: auto; }
+.llr-screen { position: absolute; z-index: 5; inset: 0; padding: clamp(16px,4vw,40px); display: flex; flex-direction: column; justify-content: safe center; align-items: center; gap: 14px; text-align: center; direction: rtl; background: linear-gradient(#05131ee8,#0a2535eb); overflow-y: auto; }
 .llr-screen-kicker { color: #79daca; letter-spacing: .25em; font-size: 10px; }
 .llr-screen h2 { margin: 0; color: #f7d796; font-size: clamp(24px,5vw,42px); line-height: 1.2; }
 .llr-screen p { max-width: 420px; margin: 0; color: #c6dcd9; font-size: 14px; line-height: 1.8; }
@@ -110,3 +110,7 @@
 @media (max-width: 360px) { .llr-brand small { font-size: 8px; letter-spacing: .08em; } .llr-header .llr-brand strong { font-size: 13px; } .llr-header .llr-icon-button { padding-inline: 7px; font-size: 11px; } }
 @media (max-width: 560px) { .llr-overlay { padding: 5px; } .llr-game { height: calc(100dvh - 10px); padding: 8px; gap: 7px; border-radius: 15px; } .llr-brand strong { font-size: 16px; } .llr-header { gap: 5px; } .llr-icon-button { padding: 7px 10px; } .llr-hud { inset: 9px 7px auto; } .llr-hud span { font-size: 11px; padding: 5px 7px; } .llr-screen { gap: 12px; } .llr-screen p { font-size: 13px; } .llr-challenge { top: 48px; } }
 @media (max-height: 480px) and (orientation: landscape) { .llr-game { width: 100%; height: calc(100dvh - 10px); padding: 6px; grid-template-columns: minmax(0,1fr) 108px; grid-template-rows: auto minmax(0,1fr); gap: 5px; } .llr-header { grid-column: 1/-1; } .llr-viewport { grid-column: 1; grid-row: 2; } .llr-controls { grid-column: 2; grid-row: 2; grid-template-columns: repeat(2,minmax(0,1fr)); } .llr-hint { display: none; } .llr-screen { gap: 7px; padding: 10px; } .llr-screen h2 { font-size: 22px; } .llr-screen p { font-size: 11px; } .llr-tutorial { display: none; } .llr-challenge { top: 40px; padding: 4px; } .llr-challenge strong { font-size: 20px; } }
+/* A more compact portrait playfield, with room for the existing touch controls. */
+@media (max-width:560px) and (orientation:portrait) {
+  .llr-game { height:min(calc(100dvh - 10px),calc(115dvw + 210px)); }
+}

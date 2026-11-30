@@ -169,17 +169,17 @@
     });
     const css = document.querySelector('link[data-runner-style]');
     const styles = css ? Promise.resolve() : new Promise((resolve, reject) => {
-      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'runner.css?v=20261114-runner-shop-1';
+      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'runner.css?v=games-life-2';
       link.dataset.runnerStyle = ''; link.onload = resolve; link.onerror = () => { link.remove(); reject(new Error('Runner styles unavailable')); };
       document.head.append(link);
     });
     resources = Promise.all([
-      import('./game-graphics.mjs?v=games-perf-1').then(module => { graphicsModule = module; }),
+      import('./game-graphics.mjs?v=games-life-2').then(module => { graphicsModule = module; }),
       styles,
       module('LootLinguaRunnerMaps', 'js/runner-maps.js?v=20261114-maps-3'),
       module('LootLinguaRunnerEngine', 'js/runner-engine.js?v=20261114-maps-3'),
       module('LootLinguaRunnerCharacters', 'js/runner-characters.js?v=20261114-characters-2'),
-      module('LootLinguaRunnerRenderer', 'js/runner-renderer.js?v=games-perf-1'),
+      module('LootLinguaRunnerRenderer', 'js/runner-renderer.js?v=games-life-2'),
       import('./runner-shop.mjs?v=20261114-runner-shop-1').then(module => { shop = module; }),
     ]).catch(error => { resources = null; throw error; });
     return resources;
@@ -336,7 +336,7 @@
     document.body.classList.add('runner-input-active'); window.__lootlinguaRunnerInputActive = true;
     window.dispatchEvent(new CustomEvent('lootlingua:runner-input-active'));
     window.lockBackgroundScroll?.('runner');
-    let renderer, graphics, resizeObserver, raf = 0, previous = 0, destroyed = false, settled = false, gateId = null, feedbackUntil = 0, hudKey = '', rect, lastDueCheck = 0, gesture = null;
+    let renderer, graphics, renderTime = 0, resizeObserver, raf = 0, previous = 0, destroyed = false, settled = false, gateId = null, feedbackUntil = 0, hudKey = '', rect, lastDueCheck = 0, gesture = null;
     let gateZ = 0, mapNoticeUntil = 0;
     let settingsOpen = false, resumeAfterSettings = false, demoRenderer = null, demoRaf = 0, demoState = null, demoPrevious = 0, demoIndex = 0;
     let demoPlaying = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -756,9 +756,10 @@
       }
       if (state.events.some(event => event.type === 'gate' && event.correct)) audio.play('gate');
       else if (state.events.some(event => event.type === 'coin')) audio.play();
+      graphics?.sample(now, renderTime);
       const renderStart = performance.now();
       renderer.draw(state); syncHUD();
-      graphics?.sample(now, performance.now() - renderStart);
+      renderTime = performance.now() - renderStart;
       if (state.over) finish('رحلة جميلة! حاول تحطيم رقمك');
       else if (!state.paused && state.running) raf = requestAnimationFrame(frame);
     }
@@ -790,7 +791,12 @@
     });
     viewport.addEventListener('pointerup', event => {
       if (gesture?.id !== event.pointerId) return;
-      if (!gesture.acted) move(Math.min(2, Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * 3))));
+      if (!gesture.acted) {
+        const x = event.clientX - rect.left;
+        let lane = 0;
+        for (let i = 1; i < 3; i++) if (Math.abs(renderer.project(i, 0).x - x) < Math.abs(renderer.project(lane, 0).x - x)) lane = i;
+        move(lane);
+      }
       gesture = null;
     });
     viewport.addEventListener('pointercancel', () => { gesture = null; });
@@ -865,7 +871,7 @@
       if (allowed()) draw();
     }
     const mounted = { destroy }; previews.set(canvas, mounted);
-    import('./game-graphics.mjs?v=games-perf-1').then(module => {
+    import('./game-graphics.mjs?v=games-life-2').then(module => {
       if (disposed || !canvas.isConnected) { destroy(); return; }
       lifetime = module.previewLifetime(canvas, resume, () => { stop(); observer?.disconnect(); disposed = true; previews.delete(canvas); });
       if (typeof IntersectionObserver === 'function') {

@@ -1,7 +1,8 @@
-import { createQualityGovernor, graphicsPreset } from './game-graphics.mjs?v=games-perf-1';
+import { createQualityGovernor, graphicsPreset } from './game-graphics.mjs?v=games-life-2';
+import { arenaPoint, thumbDirection } from './loot-bots-input.mjs?v=1';
 import { createBattle, prepareDeck, isFighting, canDecode, bossProgress, MAX_CELLS } from './loot-bots-engine.mjs?v=6';
 import { arenaForAspect } from './loot-bots-arena.mjs?v=3';
-import { createRenderer } from './loot-bots-renderer.mjs?v=games-perf-1';
+import { createRenderer } from './loot-bots-renderer.mjs?v=games-life-2';
 import { createBotsAudio } from './loot-bots-audio.mjs?v=games-perf-1';
 
 const MOVEMENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
@@ -44,6 +45,7 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
         <div class="lb-announcement" hidden><strong></strong><small></small></div>
         <div class="lb-reward" hidden></div>
         <div class="lb-aim-guide" hidden><strong>اسحب من زر «إطلاق»</strong><span>وجّه السحبة نحو الخصم، وخلّي إصبعك ضاغط للإطلاق.</span></div>
+        <div class="lb-move-pad" aria-hidden="true"><span>حركة</span><i></i></div>
         <div class="lb-combat-controls" hidden>
           <div class="lb-weapon"><b data-cells>5 / 5</b><small>السلاح</small></div>
           <div><button type="button" data-dash disabled><span aria-hidden="true">»</span><b>اندفاع</b><small data-charge>جاهز</small></button>
@@ -82,27 +84,56 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
   const status = find('[data-status]'), play = find('[data-play]'), pause = find('[data-pause]'), dashButton = find('[data-dash]');
   const combatControls = find('.lb-combat-controls'), weapon = find('.lb-weapon'), fireButton = find('[data-fire]');
   const aimGuide = find('.lb-aim-guide');
+  const movePad = find('.lb-move-pad');
   const hud = ['sector', 'hp', 'tier', 'cells', 'score', 'coins'].map(key => find(`[data-${key}]`));
   const sound = find('[data-sound]'), audioOptions = find('#lbAudioSettings'), repeat = find('[data-repeat]');
   const toggles = { effects: find('[data-effects]'), speech: find('[data-speech]') };
   const hudValues = [];
   const keyboard = new Set();
   const coarse = window.matchMedia('(pointer: coarse)').matches;
-  const controls = coarse ? 'اسحب يسار الساحة للحركة. اسحب من زر «إطلاق» لتصوّب وتطلق. لمسة سريعة تطلق في آخر اتجاه اخترته.' : 'تحرّك بالأسهم أو WASD. صوّب بالفأرة واضغط للإطلاق.';
-  const idleHint = coarse ? 'يسار الساحة للحركة · اسحب من زر إطلاق للتصويب.' : 'الأسهم للحركة · الفأرة للإطلاق · مسافة للاندفاع.';
+  dialog.classList.toggle('is-touch', coarse); movePad.hidden = !coarse;
+  const controls = coarse ? 'اسحب يسار الساحة للحركة، ويمينها للتصويب والإطلاق. اضغط مطولًا للإطلاق في آخر اتجاه اخترته. على الهاتف يمكنك السحب من زر «إطلاق» أيضًا.' : 'تحرّك بالأسهم أو WASD. صوّب بالفأرة واضغط للإطلاق.';
+  const idleHint = coarse ? 'يسار الساحة للحركة · يمين الساحة للتصويب والإطلاق.' : 'الأسهم للحركة · الفأرة للإطلاق · مسافة للاندفاع.';
   let mode = 'intro', frame = 0, previous = 0, accumulator = 0, runId, outcome;
   let joystick = null, mouse = null, pendingAim = null, dash = false, shownQuestion = null;
   let fireDrag = null, lastAim = { x: 0, y: -1 }, guideUntil = readHint(AIM_GUIDE_KEY) ? 0 : Infinity;
   let lastBoss = readHint(LAST_BOSS_KEY);
   let lastPhase = null, lastEvent = null, lastHint = '', recorded = false, closed = false;
   let lastMeter = '', lastMeterValue = -1, lastCharge = '', lastReward = null;
-  let bounds;
+  let bounds, ownsFullscreen = false, ownsOrientation = false, renderTime = 0;
+
+  function layout() {
+    const mobile = coarse && Math.min(innerWidth, innerHeight) <= 600;
+    dialog.classList.toggle('is-phone', mobile);
+    fireButton.hidden = !mobile;
+    if (guideUntil === Infinity) aimGuide.firstElementChild.textContent = mobile ? 'اسحب من زر «إطلاق»' : 'اسحب يمين الساحة';
+    dialog.classList.toggle('is-sideways', mobile && innerHeight > innerWidth);
+  }
+  async function wideViewport() {
+    if (!dialog.classList.contains('is-phone')) return;
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen(); ownsFullscreen = true;
+      }
+      if (closed) { releaseViewport(); return; }
+      if (screen.orientation?.lock) { await screen.orientation.lock('landscape'); ownsOrientation = true; }
+    } catch { /* The horizontal CSS layout also works when native locking is unavailable. */ }
+    if (closed) { releaseViewport(); return; }
+    layout(); resize();
+  }
+  function releaseViewport() {
+    try { if (ownsOrientation) screen.orientation?.unlock?.(); } catch { /* The document may already be hidden. */ }
+    ownsOrientation = false;
+    if (ownsFullscreen && document.fullscreenElement === document.documentElement) void document.exitFullscreen().catch(() => {});
+    ownsFullscreen = false;
+  }
 
   function resize() {
+    layout(); clearInput();
     bounds = null;
     view = renderer.resize();
     station.style.top = `${view.top + (geometry.station.y + 44) * view.fit}px`;
-    if (mode !== 'play') renderer.draw(battle.state);
+    renderer.draw(battle.state);
   }
   function newRound() {
     find('[data-chest-result]').textContent = '';
@@ -152,12 +183,19 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
   }
   function clearInput() {
     keyboard.clear(); joystick = null; mouse = null; pendingAim = null; dash = false; fireDrag = null;
+    updateStick();
+  }
+  function updateStick() {
+    movePad.style.setProperty('--stick-x', (joystick?.dx || 0) * 27 + 'px');
+    movePad.style.setProperty('--stick-y', (joystick?.dy || 0) * 27 + 'px');
+    movePad.classList.toggle('is-active', Boolean(joystick));
   }
   function finish() {
     if (closed) return;
     if (mode !== 'intro') record();
     closed = true; cancelAnimationFrame(frame); lifetime.abort(); clearInput();
     audio.close(); graphics?.destroy(); renderer?.destroy();
+    releaseViewport();
     dialog.close(); dialog.remove();
     window.unlockBackgroundScroll?.('loot-bots');
     document.body.classList.remove('runner-input-active');
@@ -191,6 +229,7 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
       status.textContent = 'تعذّر تجهيز عرض الساحة. جرّب البدء مرة ثانية.';
       return;
     }
+    void wideViewport();
     audio.unlock(); audioOptions.hidden = true; sound.setAttribute('aria-expanded', 'false');
     mode = 'play'; previous = 0; accumulator = 0; graphics.reset(); panel.hidden = true; pause.hidden = false;
     lastPhase = null;
@@ -342,16 +381,45 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
         if (pendingAim && (battle.state.muzzleUntil !== previousShot || battle.state.time >= pendingAim.until)) pendingAim = null;
         dash = false; accumulator -= STEP;
       }
+      graphics.sample(now, renderTime);
       const renderStart = performance.now();
-      sync(); renderer.draw(battle.state, joystick, mouse, fireDrag?.direction);
-      graphics.sample(now, performance.now() - renderStart);
+      sync(); renderer.draw(battle.state, coarse ? null : joystick, mouse, fireDrag?.direction);
+      renderTime = performance.now() - renderStart;
       audio.play(battle.state.cues); battle.state.cues = 0;
     }
     if (mode === 'play') frame = requestAnimationFrame(tick);
   }
-  function point(event) {
+  function localPoint(event) {
     bounds ||= arena.getBoundingClientRect();
-    return { x: (event.clientX - bounds.left - view.left) / view.fit, y: (event.clientY - bounds.top - view.top) / view.fit };
+    return arenaPoint(event.clientX, event.clientY, bounds, dialog.classList.contains('is-sideways'));
+  }
+  function point(event) {
+    const p = localPoint(event);
+    return { x: (p.x - view.left) / view.fit, y: (p.y - view.top) / view.fit };
+  }
+  function beginAim(event, target) {
+    if (event.button !== 0 || fireDrag || !isFighting(battle.state)) return false;
+    event.preventDefault(); const p = localPoint(event);
+    fireDrag = { id: event.pointerId, x: p.x, y: p.y, direction: { ...lastAim }, fired: false };
+    target.setPointerCapture(event.pointerId); return true;
+  }
+  function moveAim(event) {
+    if (fireDrag?.id !== event.pointerId) return;
+    const p = localPoint(event), x = p.x - fireDrag.x, y = p.y - fireDrag.y;
+    const gap = Math.hypot(x, y);
+    if (gap < 6) return;
+    lastAim = fireDrag.direction = { x: x / gap, y: y / gap };
+    if (guideUntil === Infinity) {
+      guideUntil = Math.max(3, battle.state.time + 2.6);
+      aimGuide.firstElementChild.textContent = 'هيك بتصوّب وتطلق';
+      aimGuide.lastElementChild.textContent = 'اضغط مطولًا للإطلاق، أو اسحب لتغيير الاتجاه.';
+      saveHint(AIM_GUIDE_KEY, '1');
+    }
+  }
+  function endAim(event, type) {
+    if (fireDrag?.id !== event.pointerId) return;
+    if (type === 'pointerup' && !fireDrag.fired) tapFire();
+    fireDrag = null;
   }
 
   listen(find('[data-close]'), 'click', finish);
@@ -385,32 +453,12 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
   function requestDash() { dash = true; arena.focus({ preventScroll: true }); }
   listen(dashButton, 'pointerdown', event => { if (event.button === 0) { event.preventDefault(); requestDash(); } });
   listen(dashButton, 'click', event => { if (event.detail === 0) requestDash(); });
-  fireButton.hidden = !coarse;
-  listen(fireButton, 'pointerdown', event => {
-    if (event.button !== 0 || fireDrag || !isFighting(battle.state)) return;
-    event.preventDefault();
-    fireDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, direction: null, fired: false };
-    fireButton.setPointerCapture(event.pointerId);
-  });
-  listen(fireButton, 'pointermove', event => {
-    if (fireDrag?.id !== event.pointerId) return;
-    const x = event.clientX - fireDrag.x, y = event.clientY - fireDrag.y;
-    const gap = Math.hypot(x, y);
-    if (gap < (fireDrag.direction ? 6 : 11)) return;
-    lastAim = fireDrag.direction = { x: x / gap, y: y / gap };
-    if (guideUntil === Infinity) {
-      guideUntil = Math.max(3, battle.state.time + 2.6);
-      aimGuide.firstElementChild.textContent = 'هيك بتصوّب وتطلق';
-      aimGuide.lastElementChild.textContent = 'لمسة سريعة تطلق في آخر اتجاه اخترته.';
-      saveHint(AIM_GUIDE_KEY, '1');
-    }
-  });
+  listen(fireButton, 'pointerdown', event => beginAim(event, fireButton));
+  listen(fireButton, 'pointermove', moveAim);
   function tapFire() { pendingAim = { ...lastAim, until: battle.state.time + .16 }; }
   listen(fireButton, 'click', event => { if (event.detail === 0) tapFire(); });
   for (const type of ['lostpointercapture', 'pointerup', 'pointercancel']) listen(fireButton, type, event => {
-    if (fireDrag?.id !== event.pointerId) return;
-    if (type === 'pointerup' && !fireDrag.fired) tapFire();
-    fireDrag = null;
+    endAim(event, type);
   });
   listen(dialog, 'cancel', event => { event.preventDefault(); if (mode === 'play') pause.click(); else finish(); });
   listen(dialog, 'keydown', event => {
@@ -429,15 +477,17 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
   listen(window, 'pagehide', finish);
   listen(document, 'visibilitychange', () => { if (document.hidden && mode === 'play') pause.click(); });
   listen(window, 'resize', resize);
+  listen(document, 'fullscreenchange', resize);
   listen(arena, 'pointerdown', event => {
     if (mode !== 'play' || !isFighting(battle.state) || event.button !== 0 || event.target.closest('button')) return;
     bounds = arena.getBoundingClientRect();
     const p = point(event), id = event.pointerId, player = battle.state.player;
     if (event.pointerType === 'mouse') mouse = { ...p, id, held: true };
-    else if (p.x < geometry.width / 2 && !joystick) joystick = { ...p, id, dx: 0, dy: 0 };
-    else return;
+    else if (p.x < geometry.width / 2 && !joystick) joystick = { ...p, origin: localPoint(event), id, dx: 0, dy: 0 };
+    else { beginAim(event, arena); return; }
     if (mouse?.id === id) pendingAim = { x: p.x - player.x, y: p.y - player.y, until: battle.state.time + .16 };
     event.preventDefault(); arena.setPointerCapture(id);
+    updateStick();
     if (document.activeElement !== arena) arena.focus({ preventScroll: true });
   });
   listen(arena, 'pointermove', event => {
@@ -445,16 +495,17 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
       if (mode === 'play' && isFighting(battle.state)) mouse = { ...point(event), id: event.pointerId, held: mouse?.held || false };
       return;
     }
+    moveAim(event);
     const stick = event.pointerId === joystick?.id ? joystick : null;
     if (!stick) return;
-    const p = point(event), x = p.x - stick.x, y = p.y - stick.y, gap = Math.hypot(x, y);
-    const scale = Math.max(38, gap);
-    stick.dx = x / scale; stick.dy = y / scale;
+    const p = localPoint(event), direction = thumbDirection(p.x - stick.origin.x, p.y - stick.origin.y);
+    stick.dx = direction.x; stick.dy = direction.y; updateStick();
   });
   listen(arena, 'pointerleave', () => { if (!mouse?.held) mouse = null; });
   for (const event of ['lostpointercapture', 'pointerup', 'pointercancel']) {
     listen(arena, event, e => {
       if (e.pointerId === joystick?.id) joystick = null;
+      updateStick(); endAim(e, event);
       if (e.pointerId === mouse?.id) mouse.held = false;
       if (event === 'pointercancel') pendingAim = null;
     });
@@ -466,6 +517,7 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
   document.body.append(dialog);
   try {
     dialog.showModal();
+    layout();
     newRound(); readAudioSettings();
   } catch (error) {
     lifetime.abort(); graphics?.destroy(); renderer?.destroy(); audio.close(); dialog.remove();

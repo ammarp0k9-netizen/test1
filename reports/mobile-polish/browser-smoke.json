@@ -1,0 +1,176 @@
+{
+  "isolation": "Real Chrome and real lazy controller/engine/renderer/CSS; deterministic local published words, profile adapters and synthetic speech recorder; external HTTPS blocked",
+  "viewports": [
+    {
+      "width": 1280,
+      "intro": {
+        "title": "جهّز جولتك",
+        "inside": true,
+        "locked": true,
+        "inert": true,
+        "dom": 98
+      },
+      "measured": {
+        "lane": 1,
+        "action": "run",
+        "paused": false,
+        "entities": 20,
+        "distance": 118.38016045514284,
+        "mapId": "classic",
+        "viewportWidth": 1280,
+        "dpr": 1,
+        "backingPerCssPixel": 1.0020661157024793,
+        "dom": 73,
+        "overflow": false,
+        "insideViewport": true
+      }
+    },
+    {
+      "width": 390,
+      "intro": {
+        "title": "جهّز جولتك",
+        "inside": true,
+        "locked": true,
+        "inert": true,
+        "dom": 98
+      },
+      "measured": {
+        "lane": 1,
+        "action": "slide",
+        "paused": false,
+        "entities": 6,
+        "distance": 25.52087836405909,
+        "mapId": "classic",
+        "viewportWidth": 390,
+        "dpr": 1.7513812154696133,
+        "backingPerCssPixel": 1.761111111111111,
+        "dom": 73,
+        "overflow": false,
+        "insideViewport": true
+      }
+    },
+    {
+      "width": 320,
+      "intro": {
+        "title": "جهّز جولتك",
+        "inside": true,
+        "locked": true,
+        "inert": true,
+        "dom": 98
+      },
+      "measured": {
+        "lane": 1,
+        "action": "slide",
+        "paused": false,
+        "entities": 6,
+        "distance": 24.932241332239528,
+        "mapId": "classic",
+        "viewportWidth": 320,
+        "dpr": 1.75,
+        "backingPerCssPixel": 1.7620689655172415,
+        "dom": 73,
+        "overflow": false,
+        "insideViewport": true
+      }
+    }
+  ],
+  "checks": [
+    {
+      "name": "Runner and Loot Bots own their styles under Glass/Turbo, stop background painting, and restore the page on exit",
+      "passed": true
+    },
+    {
+      "name": "seven distinct character previews, independent map selection and carousel wrap",
+      "names": [
+        "المستكشف",
+        "مهندسة الميناء",
+        "كشّافة السرو",
+        "رحّالة الرمال",
+        "متسلّق الصقيع",
+        "ساعي النيون",
+        "غوّاص الأعماق"
+      ]
+    },
+    {
+      "name": "wallet award once per run, no XP or SRS intent",
+      "credits": [
+        {
+          "uid": "runner-A",
+          "intent": {
+            "type": "wallet-delta",
+            "field": "runnerCoins",
+            "amount": 2,
+            "eventId": "e7191f7e-abc4-4433-ab04-8d23948b7add"
+          }
+        }
+      ]
+    },
+    {
+      "name": "preview locks show shortages, successful purchases unlock characters and enable rotation at two maps",
+      "passed": true
+    },
+    {
+      "name": "account switching, word-load failure and review due before/during launch are guarded",
+      "passed": true
+    },
+    {
+      "name": "map swaps behind both tunnel exits",
+      "tunnels": [
+        {
+          "kind": "passage",
+          "changed": 0,
+          "pixels": 573300
+        },
+        {
+          "kind": "gate",
+          "changed": 0,
+          "pixels": 573300
+        }
+      ]
+    },
+    {
+      "name": "coins-occluded",
+      "changedPixels": 0
+    },
+    {
+      "name": "roof-coins",
+      "changedPixels": 1262
+    },
+    {
+      "name": "roof coin depth order",
+      "changedPixels": 0
+    },
+    {
+      "name": "distance-driven fog reveal",
+      "atSpawn": 0,
+      "approaching": 1365
+    },
+    {
+      "name": "opaque distant truck",
+      "changedPixels": 0
+    },
+    {
+      "name": "real dictionary settings lock at 9, unlock at 10, select 5 words, launch without published gate calls and restore ordinary quiz settings",
+      "passed": true
+    }
+  ],
+  "pool": {
+    "simulatedSeconds": 120,
+    "draws": 600,
+    "executionMs": 1881.7000000476837,
+    "maxEntities": 29,
+    "pool": 24,
+    "active": 24,
+    "total": 48,
+    "maxEvents": 1,
+    "dpr": 1.75,
+    "domBefore": 20,
+    "domAfter": 20
+  },
+  "assets": [
+    "/js/runner-engine.js",
+    "/runner.css",
+    "/js/runner-renderer.js"
+  ],
+  "runtimeExceptions": []
+}

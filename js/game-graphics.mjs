@@ -1,11 +1,11 @@
 // Rendering policy only. It never changes simulation clocks, input, entities or rewards.
 export function createQualityGovernor(apply, preset = () => 'balanced') {
-  const caps = { ultra: 1, balanced: 1, stable: .85, turbo: .70 };
+  const caps = { ultra: 1, balanced: 1, stable: .92, turbo: .84 };
   let ceiling = caps[preset()] || 1, scale = ceiling, previous = 0, average = 16.67, drawAverage = 0;
   let slow = 0, healthy = 0, changed = -Infinity, checked = 0, probeAt = 0, recoveryWait = 15000, lastRecovery = false, disposed = false;
   apply(scale);
   function change(value, now) {
-    const next = Math.round(Math.max(.65, Math.min(ceiling, value)) * 100) / 100;
+    const next = Math.round(Math.max(.8, Math.min(ceiling, value)) * 100) / 100;
     if (next === scale) return;
     lastRecovery = next > scale; scale = next; changed = now; slow = healthy = 0; apply(scale);
   }
@@ -15,11 +15,11 @@ export function createQualityGovernor(apply, preset = () => 'balanced') {
     const delta = previous ? now - previous : 0; previous = now;
     if (delta < 4 || delta > 1000) { slow = healthy = 0; return; }
     average += (Math.min(delta, 100) - average) * .12; drawAverage += (drawTime - drawAverage) * .2;
-    if (average > 22) { slow += delta; healthy = 0; } else { slow = Math.max(0, slow - delta * 2); }
+    if (average > 24 && (drawAverage > 5 || average > 36)) { slow += delta; healthy = 0; } else { slow = Math.max(0, slow - delta * 2); }
     if (average < 18.5 && drawAverage < 8) healthy += delta; else healthy = 0;
-    if (slow >= 1600 && now - changed >= 2000 && scale > .65) {
+    if (slow >= 2200 && now - changed >= 3500 && scale > .8) {
       if (lastRecovery && now - changed < 5000) recoveryWait = Math.min(60000, recoveryWait * 2);
-      change(scale - .12, now); probeAt = now + recoveryWait;
+      change(scale - .06, now); probeAt = now + recoveryWait;
     } else if (healthy >= 10000 && now >= probeAt && scale < ceiling) {
       change(scale + .06, now); probeAt = now + recoveryWait;
     }

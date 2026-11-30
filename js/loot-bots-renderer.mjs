@@ -269,6 +269,8 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
 
   function draw(s, moveStick, reticle, aimDirection) {
     if (destroyed || !floor) return;
+    // Effects and robot barrels must not paint into fitted canvas margins.
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, WIDTH, HEIGHT); ctx.clip();
     ctx.drawImage(floor, 0, 0, WIDTH, HEIGHT);
     station(s);
     drawCover(s.cover, s.time);
@@ -319,7 +321,7 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
       ctx.stroke();
     }
     for (const shot of s.shots) if (shot.hostile) disk(ctx,shot.x,shot.y,4.5,'#fff2ce');
-    if (!reducedMotion.matches) for (let i = 0; i < s.sparks.length; i += resolution < .8 ? 2 : 1) {
+    if (!reducedMotion.matches) for (let i = 0; i < s.sparks.length; i += resolution < .9 ? 2 : 1) {
       const spark = s.sparks[i];
       ctx.globalAlpha = spark.life / .22;
       ctx.fillStyle = spark.color; ctx.fillRect(spark.x, spark.y, 3, 3);
@@ -350,6 +352,7 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
       ring(ctx, reticle.x, reticle.y, 9, '#ffda8d');
       line(ctx, reticle.x - 4, reticle.y, reticle.x + 4, reticle.y, '#ffda8d');
     }
+    ctx.restore();
   }
 
   function resize() {
@@ -357,11 +360,14 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
     const cssWidth = canvas.clientWidth || WIDTH;
     const cssHeight = fitted ? canvas.clientHeight || HEIGHT : cssWidth * HEIGHT / WIDTH;
     const fit = Math.min(cssWidth / WIDTH, cssHeight / HEIGHT);
-    const density = Math.min(window.devicePixelRatio || 1, 1.55, Math.sqrt(1250000 / (cssWidth * cssHeight))) * resolution;
+    const pixelScale = Math.max(.945, 1 - Math.max(0, .9 - resolution) * .55);
+    const density = Math.min(window.devicePixelRatio || 1, 1.55, Math.sqrt(1250000 / (cssWidth * cssHeight))) * pixelScale;
     const pixelWidth = Math.ceil(cssWidth * density), pixelHeight = Math.ceil(cssHeight * density);
     const nextScale = fit * density;
     view = { fit, left: (cssWidth - WIDTH * fit) / 2, top: (cssHeight - HEIGHT * fit) / 2 };
     if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) { canvas.width = pixelWidth; canvas.height = pixelHeight; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#080e19'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(nextScale, 0, 0, nextScale, view.left * density, view.top * density);
     if (!floor || Math.abs(nextScale - scale) > .04) {
       scale = nextScale;
@@ -383,7 +389,7 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
     else { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); }
   }
   function setQuality(value) {
-    const next = Math.max(.65, Math.min(1, value));
+    const next = Math.max(.8, Math.min(1, value));
     if (Math.abs(next - resolution) < .01 || destroyed) return false;
     resolution = next; resize(); return true;
   }

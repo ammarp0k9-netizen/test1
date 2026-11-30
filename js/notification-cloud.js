@@ -216,9 +216,12 @@ function connectNotificationListener(ownerId, generation) {
     limit(250)
   );
   let receivedFirstSnapshot = false;
-  unsubscribeNotifications = onSnapshot(target, (snapshot) => {
+  unsubscribeNotifications = onSnapshot(target, { includeMetadataChanges: true }, (snapshot) => {
     if (generation !== subscriptionGeneration || auth.currentUser?.uid !== ownerId) return;
     if (snapshot.metadata?.fromCache && !receivedFirstSnapshot) return;
+    // Receive the first server acknowledgement even when its records equal
+    // the cache. Subsequent metadata-only acknowledgements need no rerender.
+    if (receivedFirstSnapshot && snapshot.docChanges().length === 0) return;
     const cloudRecords = snapshot.docs.map((item) => ({
       ...(item.data() || {}),
       id: item.id,
@@ -236,6 +239,7 @@ function connectNotificationListener(ownerId, generation) {
     store?.mergeCloud(cloudRecords);
     if (!receivedFirstSnapshot) {
       receivedFirstSnapshot = true;
+      store?.recheckLegacyCloudRejections?.(ownerId);
       // Upload local account-cache records that were created offline. Every
       // transaction performs a monotonic merge before writing.
       store?.queueLocalCloudRecords?.(pending);

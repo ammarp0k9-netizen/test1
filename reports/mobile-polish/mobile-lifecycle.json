@@ -1,0 +1,140 @@
+{
+  "label": "mobile",
+  "checks": [
+    {
+      "name": "30 preview mount/remove cycles",
+      "released": true
+    },
+    {
+      "name": "preview game-active pause / resume / reduced motion",
+      "passed": true
+    },
+    {
+      "name": "20 actual Loot Bots open/play/pause/resume/close cycles",
+      "passed": true
+    },
+    {
+      "name": "landing preview pause / resume / removal frees timers and listeners",
+      "passed": true
+    },
+    {
+      "name": "user pause suspends audio; terminal combat cue plays; close releases its context",
+      "passed": true
+    },
+    {
+      "name": "all 7 maps, 420 frames: clipping / tunnels / state immutability / 4K pixel limit / release",
+      "frames": 420,
+      "invalid": 0,
+      "maxBytes": 6528000,
+      "largePixels": 1250949,
+      "lowPixels": 1115928,
+      "released": 8
+    },
+    {
+      "name": "33 simulation seconds: 20 bots + 32 shots + varying cover hits, bounded cache",
+      "frames": 2000,
+      "maxCachedImages": 20,
+      "full": {
+        "destroyed": false,
+        "cacheBuilds": 12,
+        "cachedImages": 20,
+        "bitmapBytes": 1765536,
+        "resolution": 1
+      },
+      "low": {
+        "destroyed": false,
+        "cacheBuilds": 18,
+        "cachedImages": 10,
+        "bitmapBytes": 1412208,
+        "resolution": 0.8
+      },
+      "released": {
+        "destroyed": true,
+        "cacheBuilds": 18,
+        "cachedImages": 0,
+        "bitmapBytes": 0,
+        "resolution": 0.8
+      }
+    }
+  ],
+  "samples": [
+    {
+      "stage": "initial",
+      "heap": 758192,
+      "listeners": {
+        "window": 3,
+        "document": 0
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    },
+    {
+      "stage": "previews-10",
+      "heap": 1291920,
+      "listeners": {
+        "window": 3,
+        "document": 0
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    },
+    {
+      "stage": "previews-30",
+      "heap": 1295616,
+      "listeners": {
+        "window": 3,
+        "document": 0
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    },
+    {
+      "stage": "games-10",
+      "heap": 1615680,
+      "listeners": {
+        "window": 3,
+        "document": 0
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    },
+    {
+      "stage": "games-20",
+      "heap": 1619740,
+      "listeners": {
+        "window": 3,
+        "document": 0
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    }
+  ],
+  "warmModalOpenMs": [
+    534.5,
+    6.700000047683716,
+    5.400000095367432,
+    6.400000095367432,
+    6.400000095367432,
+    7,
+    6.799999952316284,
+    6.800000190734863,
+    6.200000047683716,
+    6.199999809265137,
+    6.700000047683716,
+    4.199999809265137,
+    5.799999952316284,
+    6.200000047683716,
+    7.900000095367432,
+    5.599999904632568,
+    5.900000095367432,
+    6.5,
+    6.599999904632568,
+    7.099999904632568
+  ],
+  "errors": []
+}

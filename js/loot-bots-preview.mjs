@@ -1,5 +1,5 @@
-import { previewLifetime } from './game-graphics.mjs?v=games-perf-1';
-import { createRenderer } from './loot-bots-renderer.mjs?v=games-perf-1';
+import { previewLifetime } from './game-graphics.mjs?v=games-life-2';
+import { createRenderer } from './loot-bots-renderer.mjs?v=games-life-2';
 import { DEFAULT_ARENA, makeCover } from './loot-bots-arena.mjs?v=3';
 
 export function mountPreview(canvas) {

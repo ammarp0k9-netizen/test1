@@ -1,0 +1,62 @@
+{
+  "checks": [
+    {
+      "name": "vehicle mesh cache preserves all faces and clipping",
+      "pairs": 90,
+      "different": 0,
+      "maxModels": 1
+    },
+    {
+      "name": "minimum backing resolution stays sharp",
+      "beforeWidth": 380,
+      "afterWidth": 553
+    },
+    {
+      "name": "jump/lane camera, state immutability and sharpness floor across all maps",
+      "passed": true
+    },
+    {
+      "name": "both actual controllers repaint every forced quality switch before the frame ends",
+      "passed": true
+    }
+  ],
+  "views": [
+    {
+      "w": 390,
+      "h": 480,
+      "frames": 1260,
+      "minMargin": 5.641249512487775,
+      "maxStep": 1.9086161925270915,
+      "ratio": 0.9452991452991453,
+      "models": 2
+    },
+    {
+      "w": 320,
+      "h": 380,
+      "frames": 1260,
+      "minMargin": 4.628717548707947,
+      "maxStep": 1.5660440554068202,
+      "ratio": 0.9458333333333333,
+      "models": 2
+    },
+    {
+      "w": 1366,
+      "h": 600,
+      "frames": 1260,
+      "minMargin": 298.7040088305808,
+      "maxStep": 3.873460030660567,
+      "ratio": 0.944872554831061,
+      "models": 2
+    },
+    {
+      "w": 844,
+      "h": 250,
+      "frames": 1260,
+      "minMargin": 261.8766703460753,
+      "maxStep": 1.6139416794418935,
+      "ratio": 0.9447077409162717,
+      "models": 2
+    }
+  ],
+  "errors": []
+}

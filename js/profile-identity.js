@@ -90,6 +90,14 @@ function preview() {
     node.setAttribute('aria-pressed', String(draft.avatar.kind === 'catalog' && draft.avatar.id === node.dataset.avatarId));
   });
 }
+function revealPreview() {
+  const panel = editor?.querySelector('.identity-editor-card'), target = editor?.querySelector('.identity-preview');
+  if (!panel || !target) return;
+  const box = panel.getBoundingClientRect(), item = target.getBoundingClientRect();
+  if (item.top >= box.top + 12 && item.bottom <= box.bottom - 12) return;
+  panel.scrollTo({ top: Math.max(0, panel.scrollTop + item.top - box.top - 16),
+    behavior: root.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
 function showEditor() {
   if (editor) return;
   root.LootLinguaSmartOnboarding?.close?.();
@@ -128,6 +136,7 @@ function showEditor() {
       const choice = button('', () => {
         releaseCrop(); editor.querySelector('.identity-crop').hidden = true;
         draft.avatar = { kind: 'catalog', id: item.id, version: crypto.randomUUID() }; draft.photo = null; preview();
+        revealPreview();
       }, 'identity-avatar-choice');
       choice.dataset.avatarId = item.id; choice.setAttribute('aria-label', text(item.ar, item.en));
       const image = document.createElement('img');

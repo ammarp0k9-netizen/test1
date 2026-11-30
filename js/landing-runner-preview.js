@@ -1,4 +1,4 @@
-import { previewLifetime } from './game-graphics.mjs?v=games-perf-1';
+import { previewLifetime } from './game-graphics.mjs?v=games-life-2';
 // Isolated, silent demonstration. No account, Firestore, rewards or game input.
 const host = document.querySelector('[data-landing-runner]');
 if (host) {
@@ -70,7 +70,7 @@ if (host) {
     if (!renderer) {
       loading = true;
       try {
-        await Promise.all([import('./runner-engine.js?v=20261111-runner-1'), import('./runner-renderer.js?v=games-perf-1')]);
+        await Promise.all([import('./runner-engine.js?v=20261111-runner-1'), import('./runner-renderer.js?v=games-life-2')]);
         if (lifetime.closed || !visible || document.hidden || !host.isConnected) return;
         engine = window.LootLinguaRunnerEngine;
         renderer = window.LootLinguaRunnerRenderer.createRenderer(canvas, { width: stage.clientWidth, height: stage.clientHeight, dprCap: 1, keepCanvasSize: true });

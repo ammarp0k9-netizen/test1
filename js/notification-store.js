@@ -6,6 +6,7 @@
   const LEGACY_PREFIX = 'lootlingua_notifications_v2_';
   const MAX_RECORDS = 250;
   const DISPLAY_LIMIT = 100;
+  const REJECTION_CONTRACT_VERSION = 2;
   const VALID_STATUSES = new Set(['pending', 'active', 'resolved', 'dismissed']);
   const TERMINAL_STATUSES = new Set(['resolved', 'dismissed']);
   const listeners = new Set();
@@ -311,13 +312,8 @@
         if (saved?.record?.ownerId !== ownerId || !saved.record.id) continue;
         const id = deferredCloudKey(ownerId, saved.record.id);
         deferredCloudWrites.set(id, mergePair(deferredCloudWrites.get(id), saved.record, ownerId));
-        if (saved.reason === 'permission-denied' && !saved.contractVersion && saved.record.kind === 'smart' &&
-            saved.record.occurrenceKey && saved.record.notificationType) {
-          // Check old smart records once using the fixed merge. The next
-          // permanent denial stays blocked across reloads and later edits.
-          localStorage.setItem(key, JSON.stringify({ record: saved.record, contractVersion: 1 }));
-          deferredFailures.delete(id);
-        } else if (saved.reason) deferredFailures.set(id, saved.reason);
+        if (saved.reason) deferredFailures.set(id, saved.reason);
+        else deferredFailures.delete(id);
       }
     } catch (error) { root.LootLinguaOperations?.syncStorageFailure?.(ownerId, 'notifications', true); }
   }
@@ -346,8 +342,10 @@
       const merged = mergePair(deferredCloudWrites.get(key), deferredRecord, ownerId);
       try {
         const reason = deferredFailures.get(key);
-        localStorage.setItem(deferredPrefix(ownerId) + encodeURIComponent(merged.id), JSON.stringify({
-          record: merged, ...(reason ? { reason, contractVersion: 1 } : {}),
+        const diskKey = deferredPrefix(ownerId) + encodeURIComponent(merged.id);
+        const contractVersion = Number(JSON.parse(localStorage.getItem(diskKey) || 'null')?.contractVersion) || 0;
+        localStorage.setItem(diskKey, JSON.stringify({
+          record: merged, ...(reason ? { reason, contractVersion } : contractVersion ? { contractVersion } : {}),
         }));
         deferredCloudWrites.set(key, merged);
         root.LootLinguaOperations?.syncStorageFailure?.(ownerId, 'notifications', false);
@@ -426,11 +424,36 @@
     const key = deferredCloudKey(ownerId, record.id);
     const saved = deferredCloudWrites.get(key) || normalizeRecord(record, ownerId);
     try {
-      localStorage.setItem(deferredPrefix(ownerId) + encodeURIComponent(record.id), JSON.stringify({ record: saved, reason, contractVersion: 1 }));
+      localStorage.setItem(deferredPrefix(ownerId) + encodeURIComponent(record.id), JSON.stringify({ record: saved, reason, contractVersion: REJECTION_CONTRACT_VERSION }));
       deferredCloudWrites.set(key, saved);
       deferredFailures.set(key, reason);
       root.LootLinguaOperations?.syncNotify?.();
     } catch (_) { root.LootLinguaOperations?.syncStorageFailure?.(ownerId, 'notifications', true); }
+  }
+
+  // Called only after this owner's listener receives an authoritative server
+  // snapshot. Old denials predate the precision/lifecycle merge fixes. Recheck
+  // them once through the normal transaction; never discard or confirm them
+  // merely because reading succeeded. A current denial stays blocked.
+  function recheckLegacyCloudRejections(ownerId) {
+    if (ownerId !== owner || ownerId === 'guest') return;
+    let resumed = 0;
+    for (const [key, record] of deferredCloudWrites) {
+      if (!key.startsWith(ownerId + '\u0000') || deferredFailures.get(key) !== 'permission-denied') continue;
+      try {
+        const diskKey = deferredPrefix(ownerId) + encodeURIComponent(record.id);
+        const saved = JSON.parse(localStorage.getItem(diskKey) || 'null');
+        if (!saved || saved.record?.ownerId !== ownerId || saved.record?.id !== record.id ||
+            Number(saved.contractVersion || 0) >= REJECTION_CONTRACT_VERSION) continue;
+        localStorage.setItem(diskKey, JSON.stringify({ record, contractVersion: REJECTION_CONTRACT_VERSION }));
+        deferredFailures.delete(key); resumed++;
+      } catch (_) { root.LootLinguaOperations?.syncStorageFailure?.(ownerId, 'notifications', true); }
+    }
+    if (resumed) {
+      root.LootLinguaOperations?.diagnostic?.('sync-notification-recheck', { count: resumed });
+      root.LootLinguaOperations?.syncNotify?.();
+      requestCloudFlush();
+    }
   }
 
   function applyRecords(incoming, reason, options = {}) {
@@ -594,6 +617,7 @@
     queueLocalCloudRecords: syncCloudRecords,
     confirmDeferredCloudRecords: clearDeferredCloudRecords,
     rejectDeferredCloudRecord,
+    recheckLegacyCloudRejections,
     deferredCloudWriteCount: () => deferredCloudWrites.size,
     hasDeferredCloudRecord: (ownerId, recordId) => deferredCloudWrites.has(deferredCloudKey(ownerId, recordId)),
     migrateGuestToOwner,

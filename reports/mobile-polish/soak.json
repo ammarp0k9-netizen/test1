@@ -1,0 +1,68 @@
+{
+  "method": "Two 60-second real RAF sessions at 390×700 DPR2 and CPU4x. Rendering stress fixtures at maximum existing entity limits. Simulation/regression tests are separate.",
+  "sessions": [
+    {
+      "scene": "forest-tunnel",
+      "frames": 3294,
+      "fps": 55.32461643110875,
+      "frameP95": 33.40000000000009,
+      "frameP99": 33.69999999999891,
+      "drawP95": 12.799999952316284,
+      "longFrames": 55,
+      "quality": [
+        {
+          "at": 478.29999999999995,
+          "scale": 1
+        }
+      ],
+      "mapSwaps": 8,
+      "resources": {
+        "drawn": 37,
+        "culled": 2,
+        "dpr": 1.5,
+        "foreground": 0,
+        "resolution": 1,
+        "destroyed": false,
+        "modelsBuilt": 11,
+        "vehicleModels": 2,
+        "bitmapBytes": 4939600
+      },
+      "heapAfterGC": [
+        2042544,
+        2052136,
+        1917356,
+        1989724
+      ]
+    },
+    {
+      "scene": "bots-boss",
+      "frames": 3585,
+      "fps": 59.74024242707025,
+      "frameP95": 16.80000000000291,
+      "frameP99": 16.89999999999418,
+      "drawP95": 4,
+      "longFrames": 0,
+      "quality": [
+        {
+          "at": 6.199999904631113,
+          "scale": 1
+        }
+      ],
+      "mapSwaps": 0,
+      "resources": {
+        "destroyed": false,
+        "cacheBuilds": 6,
+        "cachedImages": 15,
+        "bitmapBytes": 1527404,
+        "resolution": 1
+      },
+      "heapAfterGC": [
+        1515180,
+        1567668,
+        1597492,
+        1611320
+      ]
+    }
+  ],
+  "errors": []
+}

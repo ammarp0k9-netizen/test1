@@ -14,7 +14,7 @@ try {
  for(const file of ['runner-engine.js','runner-maps.js','runner-characters.js','runner-renderer.js']) await app.send('Runtime.evaluate',{expression:await readFile(root+'/js/'+file,'utf8')});
  await app.run(async base=>{window.beforeBots=await import(base+'/__baseline/js/loot-bots-renderer.mjs');window.botsRenderer=await import(base+'/js/loot-bots-renderer.mjs');window.botsEngine=await import(base+'/js/loot-bots-engine.mjs');window.botsArena=await import(base+'/js/loot-bots-arena.mjs');},app.url);
  for(const config of [{id:'desktop',w:1120,h:680,dpr:1,cpu:1},{id:'mobile-4x',w:390,h:700,dpr:2,cpu:4}]) {
-  await app.viewport(config.w,config.h);await app.send('Emulation.setCPUThrottlingRate',{rate:config.cpu});
+  config.nativeResolution=process.env.GAMES_NATIVE_RESOLUTION==='1';await app.viewport(config.w,config.h);await app.send('Emulation.setCPUThrottlingRate',{rate:config.cpu});
   const maps=await app.run(()=>LootLinguaRunnerMaps.maps.map(x=>x.id));
   const scenes=process.env.GAMES_SCENES?.split(',') || [...maps,'forest-tunnel','bots-crowded','bots-boss'];
   for(const scene of scenes)for(let rep=0;rep<3;rep++)for(const version of rep%2?['after','before']:['before','after']){
@@ -32,7 +32,7 @@ try {
      state=LootLinguaRunnerEngine.createState([],{random:()=>.4});state.mapId=scene.replace(/-(tunnel|bend|descent)$/,'');state.characterId='explorer';state.elapsed=10000;state.distance=0;
      state.entities=Array.from({length:38},(_,i)=>i<6?{id:i,active:true,kind:'obstacle',obstacleType:['train','wall','overhead','low','duckwall','train'][i],lane:i%3,z:10+i*13,length:18}:{id:i,active:true,kind:'coin',lane:i%3,z:6+(i*5)%90,height:.44});
      if(scene.endsWith('tunnel'))state.mapTunnel={kind:'passage',z:-2,length:92,mapId:'forest',destination:'summit'};
-     renderer=(version==='before'?beforeRunner:LootLinguaRunnerRenderer).createRenderer(canvas,{width:config.w,height:config.h,dprCap:1.5});
+     renderer=(version==='before'?beforeRunner:LootLinguaRunnerRenderer).createRenderer(canvas,{width:config.w,height:config.h,...(config.nativeResolution?{}:{dprCap:1.5})});
     }
     renderer.draw(state);if(scene.endsWith('-bend')||scene.endsWith('-descent')){state.distance=scene.endsWith('-bend')?155:1085;renderer.draw(state)}window.bench={renderer,state,canvas,scene,startup:performance.now()-t,frames:[],costs:[],previous:0};
    },scene,config,version);
@@ -44,5 +44,5 @@ try {
    console.log(JSON.stringify(results.at(-1)));
   }
  }
- await writeFile(out+'/'+label+'.json',JSON.stringify({label,results,errors:app.errors,method:'Real Chrome RAF + Canvas2D; fixed scene density and DPR; 30 warm-up and 180 measured frames per run, 3 alternating before/after runs per scene. Fixed resolution (governor excluded). CPU throttle is a simulation, not a physical phone.'},null,2));
+ await writeFile(out+'/'+label+'.json',JSON.stringify({label,results,errors:app.errors,method:'Real Chrome RAF + Canvas2D; fixed scene density and DPR; 30 warm-up and 180 measured frames per run, 3 alternating before/after runs per scene. Fixed quality (governor excluded); native-resolution flag uses each version?s actual DPR ceiling, reported in canvasPixels. CPU throttle is a simulation, not a physical phone.'},null,2));
 }finally{app.close();}
