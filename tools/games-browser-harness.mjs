@@ -10,7 +10,7 @@ export async function browser(root, { fixture = true, remoteStyles = true, basel
   root = resolve(root);
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/__games_fixture.html') return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><base href="/"></head><body style="margin:0;background:#020617;display:grid;place-items:center"></body></html>');
+    if (url.pathname === '/__games_fixture.html') return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="/"></head><body style="margin:0;background:#020617;display:grid;place-items:center"></body></html>');
     const baseline = baselineRoot && url.pathname.startsWith('/__baseline/');
     const servingRoot = baseline ? resolve(baselineRoot) : root;
     const relative = decodeURIComponent(baseline ? url.pathname.slice('/__baseline'.length) : url.pathname).replace(/^\/+/, '');

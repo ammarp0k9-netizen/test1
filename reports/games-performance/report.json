@@ -1,0 +1,1200 @@
+{
+  "date": "2026-11-30",
+  "baseline": "09ca47173cb17a0719a3c0150bb50c03ae2cc9d2",
+  "method": "Medians of 3 alternating before/after runs per scene at fixed resolution, 30 warm and 180 measured RAF frames per run. Current camera/classic refinement repeated separately. Desktop 1120×680 DPR1; mobile viewport 390×700 DPR2 with CPU4x. Governor excluded from paired metrics; enabled in soak. Default Chrome GPU flags. No production account/cloud access.",
+  "comparisons": [
+    {
+      "config": "desktop",
+      "scene": "volcano",
+      "before": {
+        "drawP95": 2.1999998092651367,
+        "drawP99": 2.4000000953674316,
+        "frameP99": 16.900000000001455,
+        "fps": 59.79073243647234,
+        "startup": 5,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 2.1000001430511475,
+        "drawP99": 2.3999998569488525,
+        "frameP99": 16.900000000001455,
+        "fps": 59.792718575604546,
+        "startup": 6.099999904632568,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "forest",
+      "before": {
+        "drawP95": 2.5,
+        "drawP99": 2.799999952316284,
+        "frameP99": 16.900000000001455,
+        "fps": 59.79073243647234,
+        "startup": 5.400000095367432,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 2.4000000953674316,
+        "drawP99": 3.1999998092651367,
+        "frameP99": 16.80000000000291,
+        "fps": 59.79073243647234,
+        "startup": 5.200000047683716,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "summit",
+      "before": {
+        "drawP95": 2.299999952316284,
+        "drawP99": 2.4000000953674316,
+        "frameP99": 16.90000000000873,
+        "fps": 59.78874642928338,
+        "startup": 4.900000095367432,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 2.299999952316284,
+        "drawP99": 3.200000047683716,
+        "frameP99": 16.89999999999418,
+        "fps": 59.78874642928309,
+        "startup": 5,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "desert",
+      "before": {
+        "drawP95": 2.4000000953674316,
+        "drawP99": 2.9000000953674316,
+        "frameP99": 16.90000000000873,
+        "fps": 59.79073243647234,
+        "startup": 4.599999904632568,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 2.4000000953674316,
+        "drawP99": 3,
+        "frameP99": 16.90000000000873,
+        "fps": 59.78874642928338,
+        "startup": 5,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "harbor",
+      "before": {
+        "drawP95": 2.3000001907348633,
+        "drawP99": 2.6000001430511475,
+        "frameP99": 16.89999999999418,
+        "fps": 59.79073243647234,
+        "startup": 4.299999952316284,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 2.1000001430511475,
+        "drawP99": 3.1000001430511475,
+        "frameP99": 16.89999999999418,
+        "fps": 59.78874642928338,
+        "startup": 4.800000190734863,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "neon",
+      "before": {
+        "drawP95": 2.299999952316284,
+        "drawP99": 2.4000000953674316,
+        "frameP99": 16.89999999999418,
+        "fps": 59.79073243647234,
+        "startup": 4.200000047683716,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 2.0999999046325684,
+        "drawP99": 3.1000001430511475,
+        "frameP99": 16.89999999999418,
+        "fps": 59.79073243647234,
+        "startup": 4.3999998569488525,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "forest-tunnel",
+      "before": {
+        "drawP95": 3.1000001430511475,
+        "drawP99": 3.4000000953674316,
+        "frameP99": 33.5,
+        "fps": 55.19271456167806,
+        "startup": 5.799999952316284,
+        "longFrames": [
+          0,
+          0,
+          2
+        ]
+      },
+      "after": {
+        "drawP95": 2.700000047683716,
+        "drawP99": 3.700000047683716,
+        "frameP99": 16.89999999999418,
+        "fps": 59.79073243647234,
+        "startup": 7,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "bots-crowded",
+      "before": {
+        "drawP95": 0.7999999523162842,
+        "drawP99": 0.9000000953674316,
+        "frameP99": 16.800000000017462,
+        "fps": 59.79073243647234,
+        "startup": 4.300000190734863,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 1.0999999046325684,
+        "drawP99": 1.2000000476837158,
+        "frameP99": 16.800000000017462,
+        "fps": 59.79073243647234,
+        "startup": 5.8999998569488525,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "bots-boss",
+      "before": {
+        "drawP95": 0.8999998569488525,
+        "drawP99": 1,
+        "frameP99": 16.800000000017462,
+        "fps": 59.79073243647234,
+        "startup": 4.3999998569488525,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 0.9000000953674316,
+        "drawP99": 0.9000000953674316,
+        "frameP99": 16.800000000017462,
+        "fps": 59.79073243647234,
+        "startup": 5.5,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "classic",
+      "before": {
+        "drawP95": 3.8000001907348633,
+        "drawP99": 5.299999952316284,
+        "frameP99": 33.59999999999991,
+        "fps": 48.696028568336764,
+        "startup": 7.400000095367432,
+        "longFrames": [
+          3,
+          11,
+          1
+        ]
+      },
+      "after": {
+        "drawP95": 3.799999952316284,
+        "drawP99": 4.6000001430511475,
+        "frameP99": 33.5,
+        "fps": 53.54274495805817,
+        "startup": 7.1000001430511475,
+        "longFrames": [
+          1,
+          2,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "forest-bend",
+      "before": {
+        "drawP95": 2.299999952316284,
+        "drawP99": 2.5,
+        "frameP99": 16.900000000001455,
+        "fps": 59.79073243647234,
+        "startup": 8.200000047683716,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 2.3999998569488525,
+        "drawP99": 3,
+        "frameP99": 16.900000000001455,
+        "fps": 59.79073243647234,
+        "startup": 8,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "desktop",
+      "scene": "summit-descent",
+      "before": {
+        "drawP95": 2.299999952316284,
+        "drawP99": 2.5,
+        "frameP99": 16.900000000001455,
+        "fps": 59.79073243647234,
+        "startup": 9.299999952316284,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 2.200000047683716,
+        "drawP99": 2.8000001907348633,
+        "frameP99": 16.900000000001455,
+        "fps": 59.78874642928338,
+        "startup": 7.799999952316284,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "volcano",
+      "before": {
+        "drawP95": 10.200000047683716,
+        "drawP99": 31.399999856948853,
+        "frameP99": 50.19999999998254,
+        "fps": 52.75652862041731,
+        "startup": 9.699999809265137,
+        "longFrames": [
+          5,
+          5,
+          3
+        ]
+      },
+      "after": {
+        "drawP95": 10.599999904632568,
+        "drawP99": 34.30000019073486,
+        "frameP99": 33.5,
+        "fps": 54.629882545752146,
+        "startup": 5.200000047683716,
+        "longFrames": [
+          5,
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "forest",
+      "before": {
+        "drawP95": 11,
+        "drawP99": 39.5,
+        "frameP99": 33.5,
+        "fps": 54.63154060944538,
+        "startup": 5.400000095367432,
+        "longFrames": [
+          3,
+          1,
+          2
+        ]
+      },
+      "after": {
+        "drawP95": 10.700000047683716,
+        "drawP99": 24.299999952316284,
+        "frameP99": 33.5,
+        "fps": 57.24644594981416,
+        "startup": 5.5,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "summit",
+      "before": {
+        "drawP95": 10.399999856948853,
+        "drawP99": 25.799999952316284,
+        "frameP99": 33.5,
+        "fps": 56.05206614143724,
+        "startup": 5,
+        "longFrames": [
+          1,
+          0,
+          2
+        ]
+      },
+      "after": {
+        "drawP95": 10.700000047683716,
+        "drawP99": 23.200000047683716,
+        "frameP99": 33.5,
+        "fps": 56.34508232642625,
+        "startup": 5.200000047683716,
+        "longFrames": [
+          3,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "desert",
+      "before": {
+        "drawP95": 10.799999952316284,
+        "drawP99": 32.60000014305115,
+        "frameP99": 33.5,
+        "fps": 56.05555728566474,
+        "startup": 8,
+        "longFrames": [
+          1,
+          1,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 10.099999904632568,
+        "drawP99": 24.90000009536743,
+        "frameP99": 33.5,
+        "fps": 57.862929150058086,
+        "startup": 30.600000143051147,
+        "longFrames": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "harbor",
+      "before": {
+        "drawP95": 10.5,
+        "drawP99": 31.600000143051147,
+        "frameP99": 33.5,
+        "fps": 56.644743053151444,
+        "startup": 13,
+        "longFrames": [
+          2,
+          2,
+          1
+        ]
+      },
+      "after": {
+        "drawP95": 10.300000190734863,
+        "drawP99": 28,
+        "frameP99": 33.5,
+        "fps": 57.8610691439772,
+        "startup": 5.5,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "neon",
+      "before": {
+        "drawP95": 11,
+        "drawP99": 32.10000014305115,
+        "frameP99": 50.09999999997672,
+        "fps": 53.279659010181966,
+        "startup": 5.1000001430511475,
+        "longFrames": [
+          1,
+          6,
+          3
+        ]
+      },
+      "after": {
+        "drawP95": 10.400000095367432,
+        "drawP99": 34.200000047683716,
+        "frameP99": 33.5,
+        "fps": 55.19102226037957,
+        "startup": 5.5,
+        "longFrames": [
+          1,
+          6,
+          1
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "forest-tunnel",
+      "before": {
+        "drawP95": 25.09999990463257,
+        "drawP99": 45.799999952316284,
+        "frameP99": 50.20000000001164,
+        "fps": 48.26125425637436,
+        "startup": 6.5,
+        "longFrames": [
+          13,
+          8,
+          7
+        ]
+      },
+      "after": {
+        "drawP95": 13.200000047683716,
+        "drawP99": 36.299999952316284,
+        "frameP99": 33.5,
+        "fps": 56.048575432041105,
+        "startup": 7.700000047683716,
+        "longFrames": [
+          1,
+          1,
+          4
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "bots-crowded",
+      "before": {
+        "drawP95": 3.5999999046325684,
+        "drawP99": 4.700000047683716,
+        "frameP99": 16.800000000046566,
+        "fps": 59.46088794925981,
+        "startup": 7.400000095367432,
+        "longFrames": [
+          0,
+          1,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 3.9000000953674316,
+        "drawP99": 4.8999998569488525,
+        "frameP99": 16.800000000046566,
+        "fps": 59.46088794926096,
+        "startup": 5.799999952316284,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "bots-boss",
+      "before": {
+        "drawP95": 3.700000047683716,
+        "drawP99": 14.400000095367432,
+        "frameP99": 16.900000000023283,
+        "fps": 59.13466276815881,
+        "startup": 7,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 4.199999809265137,
+        "drawP99": 13,
+        "frameP99": 16.899999999965075,
+        "fps": 59.46088794925981,
+        "startup": 5.799999952316284,
+        "longFrames": [
+          0,
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "classic",
+      "before": {
+        "drawP95": 11.599999904632568,
+        "drawP99": 12.5,
+        "frameP99": 16.89999999999418,
+        "fps": 59.79073243647234,
+        "startup": 8.700000047683716,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 12.199999809265137,
+        "drawP99": 13.600000143051147,
+        "frameP99": 16.90000000000873,
+        "fps": 59.45892379347928,
+        "startup": 13.899999856948853,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "forest-bend",
+      "before": {
+        "drawP95": 8.899999856948853,
+        "drawP99": 9.200000047683716,
+        "frameP99": 16.80000000000291,
+        "fps": 59.79073243647234,
+        "startup": 11.299999952316284,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 9,
+        "drawP99": 10.599999904632568,
+        "frameP99": 16.89999999999418,
+        "fps": 59.79073243647234,
+        "startup": 22.100000143051147,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "config": "mobile-4x",
+      "scene": "summit-descent",
+      "before": {
+        "drawP95": 8.099999904632568,
+        "drawP99": 8.800000190734863,
+        "frameP99": 16.90000000000873,
+        "fps": 59.79073243647234,
+        "startup": 16.299999952316284,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      },
+      "after": {
+        "drawP95": 8.699999809265137,
+        "drawP99": 9.5,
+        "frameP99": 16.80000000000291,
+        "fps": 59.79073243647234,
+        "startup": 19.799999952316284,
+        "longFrames": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "lifecycle": {
+    "before": {
+      "label": "before",
+      "checks": [
+        {
+          "name": "30 preview mount/remove cycles",
+          "released": false
+        },
+        {
+          "name": "20 actual Loot Bots open/play/pause/resume/close cycles",
+          "passed": true
+        }
+      ],
+      "samples": [
+        {
+          "stage": "initial",
+          "heap": 744280,
+          "listeners": {
+            "window": 3,
+            "document": 0
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        },
+        {
+          "stage": "previews-10",
+          "heap": 1305176,
+          "listeners": {
+            "window": 53,
+            "document": 20
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        },
+        {
+          "stage": "previews-30",
+          "heap": 1459108,
+          "listeners": {
+            "window": 153,
+            "document": 60
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        },
+        {
+          "stage": "games-10",
+          "heap": 1756004,
+          "listeners": {
+            "window": 153,
+            "document": 60
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        },
+        {
+          "stage": "games-20",
+          "heap": 1764288,
+          "listeners": {
+            "window": 153,
+            "document": 60
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        }
+      ],
+      "warmModalOpenMs": [
+        70,
+        4.5,
+        6,
+        8.700000047683716,
+        4.8999998569488525,
+        7.299999952316284,
+        4.5,
+        7.300000190734863,
+        5.300000190734863,
+        5.5,
+        4.400000095367432,
+        7,
+        4.400000095367432,
+        9.600000143051147,
+        8.700000047683716,
+        11.600000143051147,
+        6.799999952316284,
+        10.299999952316284,
+        7.700000047683716,
+        10.200000047683716
+      ],
+      "errors": []
+    },
+    "after": {
+      "label": "after",
+      "checks": [
+        {
+          "name": "30 preview mount/remove cycles",
+          "released": true
+        },
+        {
+          "name": "preview game-active pause / resume / reduced motion",
+          "passed": true
+        },
+        {
+          "name": "20 actual Loot Bots open/play/pause/resume/close cycles",
+          "passed": true
+        },
+        {
+          "name": "landing preview pause / resume / removal frees timers and listeners",
+          "passed": true
+        },
+        {
+          "name": "user pause suspends audio; terminal combat cue plays; close releases its context",
+          "passed": true
+        },
+        {
+          "name": "all 7 maps, 420 frames: clipping / tunnels / state immutability / 4K pixel limit / release",
+          "frames": 420,
+          "invalid": 0,
+          "maxBytes": 6528000,
+          "largePixels": 1250949,
+          "lowPixels": 528105,
+          "released": 8
+        },
+        {
+          "name": "33 simulation seconds: 20 bots + 32 shots + varying cover hits, bounded cache",
+          "frames": 2000,
+          "maxCachedImages": 20,
+          "full": {
+            "destroyed": false,
+            "cacheBuilds": 12,
+            "cachedImages": 20,
+            "bitmapBytes": 1765536,
+            "resolution": 1
+          },
+          "low": {
+            "destroyed": false,
+            "cacheBuilds": 18,
+            "cachedImages": 10,
+            "bitmapBytes": 721140,
+            "resolution": 0.65
+          },
+          "released": {
+            "destroyed": true,
+            "cacheBuilds": 18,
+            "cachedImages": 0,
+            "bitmapBytes": 0,
+            "resolution": 0.65
+          }
+        }
+      ],
+      "samples": [
+        {
+          "stage": "initial",
+          "heap": 751544,
+          "listeners": {
+            "window": 3,
+            "document": 0
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        },
+        {
+          "stage": "previews-10",
+          "heap": 1263840,
+          "listeners": {
+            "window": 3,
+            "document": 0
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        },
+        {
+          "stage": "previews-30",
+          "heap": 1267508,
+          "listeners": {
+            "window": 3,
+            "document": 0
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        },
+        {
+          "stage": "games-10",
+          "heap": 1573116,
+          "listeners": {
+            "window": 3,
+            "document": 0
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        },
+        {
+          "stage": "games-20",
+          "heap": 1577004,
+          "listeners": {
+            "window": 3,
+            "document": 0
+          },
+          "raf": 0,
+          "timers": 0,
+          "canvases": 0
+        }
+      ],
+      "warmModalOpenMs": [
+        106.20000004768372,
+        5.700000047683716,
+        5.299999952316284,
+        7.900000095367432,
+        7.700000047683716,
+        7.799999952316284,
+        6,
+        8.199999809265137,
+        5.1000001430511475,
+        5.700000047683716,
+        5.599999904632568,
+        8.5,
+        5.400000095367432,
+        5.200000047683716,
+        6.400000095367432,
+        8.700000047683716,
+        8.799999952316284,
+        12.099999904632568,
+        8,
+        7.299999952316284
+      ],
+      "errors": []
+    }
+  },
+  "soak": {
+    "method": "Two 60-second real RAF sessions at 390×700 DPR2 and CPU4x. Rendering stress fixtures at maximum existing entity limits. Simulation/regression tests are separate.",
+    "sessions": [
+      {
+        "scene": "forest-tunnel",
+        "frames": 3403,
+        "fps": 56.70749895433572,
+        "frameP95": 16.89999999999418,
+        "frameP99": 33.5,
+        "drawP95": 11.399999856948853,
+        "longFrames": 16,
+        "quality": [
+          {
+            "at": 6.000000095367454,
+            "scale": 1
+          },
+          {
+            "at": 1611.6000000953672,
+            "scale": 0.88
+          },
+          {
+            "at": 21029.400000095367,
+            "scale": 0.94
+          },
+          {
+            "at": 51000.90000009537,
+            "scale": 1
+          }
+        ],
+        "mapSwaps": 8,
+        "resources": {
+          "drawn": 37,
+          "culled": 2,
+          "dpr": 1.5,
+          "foreground": 0,
+          "resolution": 1,
+          "destroyed": false,
+          "bitmapBytes": 4939600
+        },
+        "heapAfterGC": [
+          1811740,
+          1855288,
+          1911192,
+          2233900
+        ]
+      },
+      {
+        "scene": "bots-boss",
+        "frames": 3582,
+        "fps": 59.673644140504614,
+        "frameP95": 16.80000000000291,
+        "frameP99": 18.69999999999709,
+        "drawP95": 3.8000001907348633,
+        "longFrames": 2,
+        "quality": [
+          {
+            "at": 0,
+            "scale": 1
+          }
+        ],
+        "mapSwaps": 0,
+        "resources": {
+          "destroyed": false,
+          "cacheBuilds": 6,
+          "cachedImages": 15,
+          "bitmapBytes": 1527404,
+          "resolution": 1
+        },
+        "heapAfterGC": [
+          1472980,
+          1538972,
+          1552508,
+          1576356
+        ]
+      }
+    ],
+    "errors": []
+  },
+  "curves": [
+    "No folded/reversed road depth at bends or rises in all 7 maps at 3 aspect ratios",
+    "No hard tangent kink at z=78",
+    "Player contact and lanes stay fixed",
+    "Reduced motion removes decorative camera bends"
+  ],
+  "unchanged": [
+    {
+      "file": "js/runner-engine.js",
+      "sha256": "f70a96bcc61da2b84f30e41886acb08af5adcccbbc90e77d04d79696b5d540fd"
+    },
+    {
+      "file": "js/runner-maps.js",
+      "sha256": "9560de78dfb5aba6d919e2e3e2819a5f0d151671b5f439ca0a49f8cc130af8e5"
+    },
+    {
+      "file": "js/runner-characters.js",
+      "sha256": "bd60288ef3fbafeb27e602d6c85a5815d126971e14b037d8657caef0f68780b7"
+    },
+    {
+      "file": "js/runner-shop.mjs",
+      "sha256": "f9a162284376dcb32f370f6f37b9e313cd14de54b5f4b2945d9e6e9ca52f1ffe"
+    },
+    {
+      "file": "js/loot-bots-engine.mjs",
+      "sha256": "b7d3ed2db4b24f5507fc9a519bf1abd38d5856cd1a5fd2d8595cf6146a329b2b"
+    },
+    {
+      "file": "js/loot-bots-arena.mjs",
+      "sha256": "b5e80520d53df2b8d5767658987c872a3ba0bda87f7f257760be0c5e5f4d65ba"
+    },
+    {
+      "file": "js/loot-bots-bosses.mjs",
+      "sha256": "584c965a53b5e5a7f46a399f98011ae113de80b621accd1092eba2f36e4be228"
+    },
+    {
+      "file": "firestore.rules",
+      "sha256": "07ea8d38b7147680d2657ef3988dd12760449741945e06167813a927dc93e9d7"
+    }
+  ],
+  "smoke": {
+    "checks": [
+      {
+        "name": "Runner and Loot Bots own their styles under Glass/Turbo, stop background painting, and restore the page on exit",
+        "passed": true
+      },
+      {
+        "name": "seven distinct character previews, independent map selection and carousel wrap",
+        "names": [
+          "المستكشف",
+          "مهندسة الميناء",
+          "كشّافة السرو",
+          "رحّالة الرمال",
+          "متسلّق الصقيع",
+          "ساعي النيون",
+          "غوّاص الأعماق"
+        ]
+      },
+      {
+        "name": "wallet award once per run, no XP or SRS intent",
+        "credits": [
+          {
+            "uid": "runner-A",
+            "intent": {
+              "type": "wallet-delta",
+              "field": "runnerCoins",
+              "amount": 2,
+              "eventId": "da6e49d1-c6aa-417b-b009-e0a159dd015c"
+            }
+          }
+        ]
+      },
+      {
+        "name": "preview locks show shortages, successful purchases unlock characters and enable rotation at two maps",
+        "passed": true
+      },
+      {
+        "name": "account switching, word-load failure and review due before/during launch are guarded",
+        "passed": true
+      },
+      {
+        "name": "map swaps behind both tunnel exits",
+        "tunnels": [
+          {
+            "kind": "passage",
+            "changed": 0,
+            "pixels": 421200
+          },
+          {
+            "kind": "gate",
+            "changed": 0,
+            "pixels": 421200
+          }
+        ]
+      },
+      {
+        "name": "coins-occluded",
+        "changedPixels": 0
+      },
+      {
+        "name": "roof-coins",
+        "changedPixels": 1262
+      },
+      {
+        "name": "roof coin depth order",
+        "changedPixels": 0
+      },
+      {
+        "name": "distance-driven fog reveal",
+        "atSpawn": 0,
+        "approaching": 992
+      },
+      {
+        "name": "opaque distant truck",
+        "changedPixels": 0
+      },
+      {
+        "name": "real dictionary settings lock at 9, unlock at 10, select 5 words, launch without published gate calls and restore ordinary quiz settings",
+        "passed": true
+      }
+    ],
+    "viewports": [
+      {
+        "width": 1280,
+        "intro": {
+          "title": "جهّز جولتك",
+          "inside": true,
+          "locked": true,
+          "inert": true,
+          "dom": 98
+        },
+        "measured": {
+          "lane": 1,
+          "action": "run",
+          "paused": false,
+          "entities": 21,
+          "distance": 117.5968786576824,
+          "mapId": "classic",
+          "viewportWidth": 1280,
+          "dpr": 1,
+          "backingPerCssPixel": 1.0020661157024793,
+          "dom": 73,
+          "overflow": false,
+          "insideViewport": true
+        }
+      },
+      {
+        "width": 390,
+        "intro": {
+          "title": "جهّز جولتك",
+          "inside": true,
+          "locked": true,
+          "inert": true,
+          "dom": 98
+        },
+        "measured": {
+          "lane": 1,
+          "action": "slide",
+          "paused": false,
+          "entities": 6,
+          "distance": 25.28216502817084,
+          "mapId": "classic",
+          "viewportWidth": 390,
+          "dpr": 1.5,
+          "backingPerCssPixel": 1.5083333333333333,
+          "dom": 73,
+          "overflow": false,
+          "insideViewport": true
+        }
+      },
+      {
+        "width": 320,
+        "intro": {
+          "title": "جهّز جولتك",
+          "inside": true,
+          "locked": true,
+          "inert": true,
+          "dom": 98
+        },
+        "measured": {
+          "lane": 1,
+          "action": "slide",
+          "paused": false,
+          "entities": 6,
+          "distance": 23.507758750478164,
+          "mapId": "classic",
+          "viewportWidth": 320,
+          "dpr": 1.5,
+          "backingPerCssPixel": 1.5103448275862068,
+          "dom": 73,
+          "overflow": false,
+          "insideViewport": true
+        }
+      }
+    ],
+    "runtimeExceptions": []
+  },
+  "unitTests": {
+    "pass": 77,
+    "fail": 0
+  },
+  "limitations": [
+    "Browser emulation and CPU throttling are not physical phone tests.",
+    "Short render batches and two one-minute RAF sessions do not certify hours-long gameplay.",
+    "OS scheduling, driver and GC pauses remain visible under CPU4x; no universal 60FPS claim.",
+    "Canvas bitmap bytes are estimates, not total GPU/process memory. JS heap comparisons use forced GC in lifecycle/soak only.",
+    "Some startup/P95 values increased; improvements are not uniform across scenes. Cached cover/coin images are not always faster than primitives in software rendering."
+  ]
+}

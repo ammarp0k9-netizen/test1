@@ -167,7 +167,9 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
   }
   function setPanel(next, title, copy, label) {
     cancelAnimationFrame(frame); frame = 0;
-    audio.pause();
+    // A user pause stops sound immediately. The result panel must still let
+    // this frame's final combat cue play; finish() closes the audio context.
+    if (next === 'paused') audio.pause(); else audio.stopSpeech();
     mode = next; clearInput(); core.hidden = true; station.hidden = true; result.hidden = true;
     arena.classList.remove('is-fighting');
     dashButton.disabled = true; combatControls.hidden = true; pause.hidden = true;

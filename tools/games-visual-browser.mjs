@@ -15,6 +15,9 @@ try{
   }
  }
  await app.run(createStressScene,'forest',{w:1120,h:680,dpr:1});
+ // The motion clip isolates the road/camera: keep the actor's lane clear.
+ // Scoring/collision/collection are covered by the real-controller smoke test.
+ await app.run(()=>{bench.state.entities=bench.state.entities.filter(e=>e.kind==='obstacle'&&e.lane!==1)});
  const data=await app.run(async()=>{
   const b=bench,stream=b.canvas.captureStream(24),recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp9',videoBitsPerSecond:800000}),chunks=[];
   const finished=new Promise(done=>{recorder.ondataavailable=e=>chunks.push(e.data);recorder.onstop=()=>done(new Blob(chunks,{type:'video/webm'}))});

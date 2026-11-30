@@ -76,6 +76,36 @@ try {
  await app.run(()=>document.body.replaceChildren());await delay(150);
  assert.deepEqual(await listeners(),initial.listeners);assert.equal(await app.run(()=>timers.size),0);
  report.checks.push({name:'landing preview pause / resume / removal frees timers and listeners',passed:true});
+ // Exercise the actual controller/audio result flow with an in-memory audio
+ // device and a terminal-state hook, without playing audio or awarding loot.
+ await app.run(async()=>{
+   window.audioCalls={notes:0,suspends:0,closed:0};window.previousAudio=window.AudioContext;
+   const param=()=>({setValueAtTime(){},exponentialRampToValueAtTime(){},setTargetAtTime(){}});
+   window.AudioContext=class{
+     constructor(){this.state='running';this.currentTime=1;this.destination={}}
+     createGain(){return{gain:param(),connect(){return this},disconnect(){}}}
+     createOscillator(){return{frequency:param(),connect(n){return n},disconnect(){},start(){audioCalls.notes++},stop(at){if(at===undefined)queueMicrotask(()=>this.onended?.())}}}
+     suspend(){this.state='suspended';audioCalls.suspends++;return Promise.resolve()}
+     resume(){this.state='running';return Promise.resolve()}
+     close(){this.state='closed';audioCalls.closed++;return Promise.resolve()}
+   };
+   window.LootLinguaBots.progress=()=>({audio:{effects:{enabled:true},speech:{enabled:false}}});
+   window.finalCue=(await import('/js/loot-bots-arena.mjs?v=3')).CUES.victory;
+   let source=await(await fetch('/js/loot-bots-game.mjs')).text();
+   source=source.replace(/from '(\.\/[^']+)'/g,(_,relative)=>"from '"+new URL(relative,location.origin+'/js/')+"'");
+   source=source.replace('const renderStart = performance.now();',"if(window.forceResult){battle.state.phase='over';battle.state.hp=0;battle.state.cues=window.finalCue} const renderStart = performance.now();");
+   const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));const game=await import(url);URL.revokeObjectURL(url);
+   game.openBattle({words:fixtureWords,source:'audio lifecycle fixture',isCurrent:()=>true});document.querySelector('[data-play]').click();
+ });await delay(100);
+ await app.run(()=>document.querySelector('[data-pause]').click());assert.equal(await app.run(()=>audioCalls.suspends),1);
+ await app.run(()=>{audioCalls.notes=0;window.forceResult=true;document.querySelector('[data-play]').click()});
+ await app.until(()=>document.querySelector('[data-pause]').hidden&&!document.querySelector('.lb-panel').hidden);
+ assert.ok(await app.run(()=>audioCalls.notes>0),'the final combat cue plays before closing the result');
+ assert.equal(await app.run(()=>audioCalls.suspends),1,'only the user pause suspends audio');
+ await app.run(()=>{document.querySelector('[data-close]').click();window.AudioContext=window.previousAudio;window.forceResult=false});
+ assert.equal(await app.run(()=>audioCalls.closed),1);
+ assert.equal(await app.run(()=>frames.size),0);assert.deepEqual(await listeners(),initial.listeners);
+ report.checks.push({name:'user pause suspends audio; terminal combat cue plays; close releases its context',passed:true});
  const geometry=await app.run(()=>{
    const c=document.createElement('canvas');c.style.cssText='width:1120px;height:680px';document.body.append(c);
    let invalid=0;const proto=CanvasRenderingContext2D.prototype,originals={};for(const method of['moveTo','lineTo','quadraticCurveTo','drawImage']){originals[method]=proto[method];proto[method]=function(...args){for(const x of args)if(typeof x==='number'&&!Number.isFinite(x))invalid++;return originals[method].apply(this,args)}}

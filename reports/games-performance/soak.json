@@ -1,0 +1,78 @@
+{
+  "method": "Two 60-second real RAF sessions at 390×700 DPR2 and CPU4x. Rendering stress fixtures at maximum existing entity limits. Simulation/regression tests are separate.",
+  "sessions": [
+    {
+      "scene": "forest-tunnel",
+      "frames": 3403,
+      "fps": 56.70749895433572,
+      "frameP95": 16.89999999999418,
+      "frameP99": 33.5,
+      "drawP95": 11.399999856948853,
+      "longFrames": 16,
+      "quality": [
+        {
+          "at": 6.000000095367454,
+          "scale": 1
+        },
+        {
+          "at": 1611.6000000953672,
+          "scale": 0.88
+        },
+        {
+          "at": 21029.400000095367,
+          "scale": 0.94
+        },
+        {
+          "at": 51000.90000009537,
+          "scale": 1
+        }
+      ],
+      "mapSwaps": 8,
+      "resources": {
+        "drawn": 37,
+        "culled": 2,
+        "dpr": 1.5,
+        "foreground": 0,
+        "resolution": 1,
+        "destroyed": false,
+        "bitmapBytes": 4939600
+      },
+      "heapAfterGC": [
+        1811740,
+        1855288,
+        1911192,
+        2233900
+      ]
+    },
+    {
+      "scene": "bots-boss",
+      "frames": 3582,
+      "fps": 59.673644140504614,
+      "frameP95": 16.80000000000291,
+      "frameP99": 18.69999999999709,
+      "drawP95": 3.8000001907348633,
+      "longFrames": 2,
+      "quality": [
+        {
+          "at": 0,
+          "scale": 1
+        }
+      ],
+      "mapSwaps": 0,
+      "resources": {
+        "destroyed": false,
+        "cacheBuilds": 6,
+        "cachedImages": 15,
+        "bitmapBytes": 1527404,
+        "resolution": 1
+      },
+      "heapAfterGC": [
+        1472980,
+        1538972,
+        1552508,
+        1576356
+      ]
+    }
+  ],
+  "errors": []
+}

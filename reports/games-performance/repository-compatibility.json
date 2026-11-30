@@ -1,0 +1,15 @@
+{
+  "repository": "ammarp0k9-netizen/LootLingua",
+  "ref": "main (read only)",
+  "checked": "2026-11-30",
+  "sourceHashes": {
+    "js/runner-engine.js": "4b8e008acd29cbd49b07041830e94f9e5f46720c",
+    "js/runner-maps.js": "261f62b3402f2f727a6cae5ef8940df384b7e862",
+    "js/runner-characters.js": "9236ef9c0d136e2f708113dc6dd5852e36453642",
+    "js/runner-shop.mjs": "f3abf726343dbbc3d811013714662388fa672b33",
+    "js/loot-bots-engine.mjs": "b5d130a0aaaee9f7a26adb24b10b2b4105087d98",
+    "js/loot-bots-arena.mjs": "1b5fa0d63b3a921cef7be6a93a58f317d9120f1e",
+    "js/loot-bots-bosses.mjs": "8648f7178656e4e1dcf53fd9694329136ab54380"
+  },
+  "note": "All seven unchanged gameplay/catalog files match test1. No writes or deployment to LootLingua."
+}
