@@ -3,6 +3,7 @@ import { createRenderer } from './loot-bots-renderer.mjs?v=games-perf-1';
 import { DEFAULT_ARENA, makeCover } from './loot-bots-arena.mjs?v=3';
 
 export function mountPreview(canvas) {
+  if (!canvas?.isConnected) return;
   let renderer, observer;
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const player = { x: 315, y: 354, angle: 0, dx: 1, dy: 0 };

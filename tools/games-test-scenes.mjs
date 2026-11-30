@@ -1,0 +1,18 @@
+export function createStressScene(scene,config) {
+    Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:config.dpr});
+    const canvas=document.createElement('canvas');canvas.style.width=config.w+'px';canvas.style.height=config.h+'px';document.body.replaceChildren(canvas);
+    const t=performance.now();let renderer,state;
+    if(scene.startsWith('bots')){
+     const deck=botsEngine.prepareDeck([{word:'journey',meaning:'رحلة'},{word:'harbor',meaning:'ميناء'}]);state=botsEngine.createBattle(deck,()=>.4).state;state.time=100;
+     state.enemies=Array.from({length:20},(_,i)=>({x:60+(i%5)*120,y:75+Math.floor(i/5)*110,radius:16,kind:['scout','striker','gunner','tank'][i%4],angle:i*.2,ready:0,hitUntil:i%3===0?101:0,color:'#ff936d',attackAt:0}));
+     state.shots=Array.from({length:32},(_,i)=>({x:30+(i*43)%580,y:40+(i*61)%460,dx:.7,dy:.7,hostile:i%3===0,powered:i%5===0}));state.coins=Array.from({length:28},(_,i)=>({x:40+i*19,y:405+(i%4)*15}));state.sparks=Array.from({length:40},(_,i)=>({x:100+i*9,y:120+(i%8)*20,life:.2,color:'#ffd578'}));
+     if(scene==='bots-boss'){state.phase='boss';state.boss={id:'siege',form:6,color:'#a991ff',x:320,y:170,radius:34,angle:.4,attack:{fireAt:101,move:'beam',regions:[{kind:'line',x:320,y:170,endX:80,endY:470,radius:15},{kind:'ring',x:320,y:250,radius:110,thickness:8}]}};}
+     renderer=botsRenderer.createRenderer(canvas,botsArena.DEFAULT_ARENA,true);renderer.resize();
+    }else{
+     state=LootLinguaRunnerEngine.createState([],{random:()=>.4});state.mapId=scene.replace('-tunnel','');state.characterId='explorer';state.elapsed=10000;state.distance=0;
+     state.entities=Array.from({length:38},(_,i)=>i<6?{id:i,active:true,kind:'obstacle',obstacleType:['train','wall','overhead','low','duckwall','train'][i],lane:i%3,z:10+i*13,length:18}:{id:i,active:true,kind:'coin',lane:i%3,z:6+(i*5)%90,height:.44});
+     if(scene.endsWith('tunnel'))state.mapTunnel={kind:'passage',z:-2,length:92,mapId:'forest',destination:'summit'};
+     renderer=LootLinguaRunnerRenderer.createRenderer(canvas,{width:config.w,height:config.h,dprCap:1.5});
+    }
+    renderer.draw(state);window.bench={renderer,state,canvas,scene,startup:performance.now()-t,frames:[],costs:[],previous:0};
+}

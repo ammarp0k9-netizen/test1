@@ -8,7 +8,7 @@ const [root=resolve(import.meta.dirname,'..'),label='candidate',output=resolve(r
 await mkdir(output,{recursive:true});
 const app=await browser(root,{remoteStyles:false}),report={label,checks:[],samples:[]};
 try {
- await app.send('Page.navigate',{url:app.url+'/tools/games-benchmark.html'});await app.until(()=>document.readyState==='complete');
+ await app.send('Page.navigate',{url:app.url+'/__games_fixture.html'});await app.until(()=>document.readyState==='complete');
  await app.viewport(1366,768);
  for(const file of ['runner-engine.js','runner-maps.js','runner-characters.js','runner-renderer.js'])await app.send('Runtime.evaluate',{expression:await readFile(resolve(root,'js',file),'utf8')});
  await app.run(()=>new Promise((done,fail)=>{const s=document.createElement('script');s.src='/js/gate-runner.js';s.onload=done;s.onerror=fail;document.head.append(s)}));
@@ -46,13 +46,16 @@ try {
    assert.equal(await app.run(()=>timers.size),0);
    await app.run(()=>{window.__lootlinguaRunnerInputActive=false;window.dispatchEvent(new Event('lootlingua:runner-input-inactive'))});await delay(150);
    assert.equal(await app.run(()=>timers.size),2);
+   await app.run(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));await delay(100);assert.equal(await app.run(()=>timers.size),0);
+   await app.run(()=>window.dispatchEvent(new PageTransitionEvent('pageshow')));await delay(150);assert.equal(await app.run(()=>timers.size),2);
    await app.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await delay(200);assert.equal(await app.run(()=>timers.size),0);
    await app.send('Emulation.setEmulatedMedia',{features:[]});await app.run(()=>document.body.replaceChildren());await delay(150);
    report.checks.push({name:'preview game-active pause / resume / reduced motion',passed:true});
  }
  // Actual controller UI, using only local in-memory profile adapters.
+ report.warmModalOpenMs=[];
  for(let i=0;i<20;i++){
-   await app.run(()=>BG.openBattle({words:fixtureWords,source:'local performance test',isCurrent:()=>true}));
+   report.warmModalOpenMs.push(await app.run(()=>{const at=performance.now();BG.openBattle({words:fixtureWords,source:'local performance test',isCurrent:()=>true});return performance.now()-at}));
    await app.run(()=>document.querySelector('[data-play]').click());await delay(80);
    await app.run(()=>document.querySelector('[data-pause]').click());
    if(revised)assert.equal(await app.run(()=>frames.size),0);
@@ -63,6 +66,16 @@ try {
  if(revised){assert.deepEqual(report.samples.at(-1).listeners,initial.listeners);assert.equal(report.samples.at(-1).raf,0);assert.equal(report.samples.at(-1).timers,0);}
  report.checks.push({name:'20 actual Loot Bots open/play/pause/resume/close cycles',passed:true});
  if(revised){
+ await app.run(async()=>{
+   document.body.innerHTML='<section data-landing-runner><div style="width:560px;height:320px"><canvas></canvas></div><div class="landing-runner-question"></div><div class="landing-runner-options"></div><button data-runner-preview-pause>pause</button></section>';
+   await import('/js/landing-runner-preview.js');
+ });await delay(300);
+ assert.equal(await app.run(()=>timers.size),1);
+ await app.run(()=>document.querySelector('[data-runner-preview-pause]').click());await delay(100);assert.equal(await app.run(()=>timers.size),0);
+ await app.run(()=>document.querySelector('[data-runner-preview-pause]').click());await delay(100);assert.equal(await app.run(()=>timers.size),1);
+ await app.run(()=>document.body.replaceChildren());await delay(150);
+ assert.deepEqual(await listeners(),initial.listeners);assert.equal(await app.run(()=>timers.size),0);
+ report.checks.push({name:'landing preview pause / resume / removal frees timers and listeners',passed:true});
  const geometry=await app.run(()=>{
    const c=document.createElement('canvas');c.style.cssText='width:1120px;height:680px';document.body.append(c);
    let invalid=0;const proto=CanvasRenderingContext2D.prototype,originals={};for(const method of['moveTo','lineTo','quadraticCurveTo','drawImage']){originals[method]=proto[method];proto[method]=function(...args){for(const x of args)if(typeof x==='number'&&!Number.isFinite(x))invalid++;return originals[method].apply(this,args)}}

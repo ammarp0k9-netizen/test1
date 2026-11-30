@@ -48,7 +48,12 @@ export function previewLifetime(canvas, refresh, dispose) {
   previews.set(canvas, destroy);
   if (!removalObserver) {
     removalObserver = new MutationObserver(records => {
-      if (!records.some(record => [...record.removedNodes].some(node => node.nodeType === 1))) return;
+      let removed = false;
+      for (const record of records) {
+        for (const node of record.removedNodes) if (node.nodeType === 1) { removed = true; break; }
+        if (removed) break;
+      }
+      if (!removed) return;
       for (const [element, release] of previews) if (!element.isConnected) release();
     });
     removalObserver.observe(document.body, { childList: true, subtree: true });

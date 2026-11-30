@@ -27,6 +27,7 @@
     const document = canvas.ownerDocument || root.document;
     const background = document.createElement('canvas');
     const back = background.getContext('2d', { alpha: false });
+    const reducedMotion = root.matchMedia?.('(prefers-reduced-motion: reduce)');
     let width = 1, height = 1, dpr = 1, laneWidth = 1, horizon = 1, ground = 1, actorHeight = 1;
     let resolution = 1;
     let destroyed = false, visualLane = 1, lastElapsed = null, activeTime = 0, horizonFog, travelFog, travelFogStyle, interiorFog, interiorFogStyle;
@@ -87,9 +88,10 @@
       context.beginPath();
       for (let i = 0; i < clipped.length; i++) {
         const v = clipped[i], depth = Number(v[1]) || 0, scale = 17 / Math.max(2, 17 + depth);
-        const sweep = curve || climb ? clamp(depth / 78, 0, 1) : 0;
-        const x = width / 2 + (v[0] - 1) * laneWidth * scale + curve * sweep * sweep * width;
-        const y = horizon + (ground - horizon) * scale - climb * sweep * height - actorHeight * v[2] * scale;
+        const sweep = curve || climb ? Math.max(0, 1 - scale) : 0;
+        const bend = sweep * sweep;
+        const x = width / 2 + (v[0] - 1) * laneWidth * scale + curve * bend * laneWidth * 3;
+        const y = horizon + (ground - horizon) * scale - climb * bend * height * .55 - actorHeight * v[2] * scale;
         if (i) context.lineTo(x, y); else context.moveTo(x, y);
       }
       if (stroke) { context.strokeStyle = color; context.lineWidth = stroke; context.stroke(); }
@@ -97,9 +99,12 @@
     }
     function project(lane, z) {
       const depth = Number(z) || 0, scale = 17 / Math.max(2, 17 + depth);
-      const sweep = curve || climb ? clamp(depth / 78, 0, 1) : 0;
-      const bend = curve * sweep * sweep * width;
-      const grade = climb * sweep * height;
+      // A bounded perspective term keeps the road monotonic even downhill.
+      // The former linear grade flattened the far downhill road;
+      // clamping depth at 78 also introduced a sharp kink in every bend.
+      const sweep = curve || climb ? Math.max(0, 1 - scale) : 0;
+      const bend = curve * sweep * sweep * laneWidth * 3;
+      const grade = climb * sweep * sweep * height * .55;
       const y = horizon + (ground - horizon) * scale - grade;
       return { x: width / 2 + ((Number(lane) || 0) - 1) * laneWidth * scale + bend,
         y, scale, laneWidth: laneWidth * scale, visible: depth >= NEAR && depth <= FAR,
@@ -417,6 +422,15 @@
     function shadow(x, y, w, h, alpha = .3) {
       context.fillStyle = `rgba(0,7,12,${alpha})`; context.beginPath(); context.ellipse(x, y, w, h, 0, 0, Math.PI * 2); context.fill();
     }
+    function paintCoinFace(c, radius) {
+      const metal = c.createLinearGradient(-radius, -radius, radius, radius);
+      metal.addColorStop(0, '#fff0a5'); metal.addColorStop(.45, '#f7c558'); metal.addColorStop(1, '#a96520');
+      c.fillStyle = metal; c.strokeStyle = '#ffdc80'; c.lineWidth = Math.max(.5, radius * .12);
+      c.beginPath(); c.arc(0, 0, radius, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.strokeStyle = '#9c6d2a'; c.lineWidth = Math.max(.6, radius * .07);
+      c.beginPath(); c.arc(0, 0, radius * .65, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = '#fff0a6'; c.beginPath(); c.moveTo(0, -radius * .45); c.lineTo(radius * .3, 0); c.lineTo(0, radius * .45); c.lineTo(-radius * .3, 0); c.fill();
+    }
     function coin(entity, p, time) {
       const phase = time * .005 + (Number(entity.id) || 0), radius = laneWidth * .095 * p.scale;
       const x = p.x, y = p.y - actorHeight * (entity.height ?? .44) * p.scale + Math.sin(phase * 1.7) * radius * .12;
@@ -426,16 +440,11 @@
       context.fillStyle = '#a66d26'; context.beginPath(); context.ellipse(thickness, 0, radius * face, radius, 0, 0, Math.PI * 2); context.fill();
       context.fillRect(0, -radius, thickness, radius * 2);
       context.scale(face, 1);
+      if (!map?.road) { paintCoinFace(context, radius); context.restore(); return; }
       if (!coinFace) {
         coinFace = document.createElement('canvas'); coinFace.width = coinFace.height = 80;
         const c = coinFace.getContext('2d'), radius = 32; c.translate(40, 40);
-        const metal = c.createLinearGradient(-radius, -radius, radius, radius);
-        metal.addColorStop(0, '#fff0a5'); metal.addColorStop(.45, '#f7c558'); metal.addColorStop(1, '#a96520');
-        c.fillStyle = metal; c.strokeStyle = '#ffdc80'; c.lineWidth = Math.max(.5, radius * .12);
-        c.beginPath(); c.arc(0, 0, radius, 0, Math.PI * 2); c.fill(); c.stroke();
-        c.strokeStyle = '#9c6d2a'; c.lineWidth = Math.max(.6, radius * .07);
-        c.beginPath(); c.arc(0, 0, radius * .65, 0, Math.PI * 2); c.stroke();
-        c.fillStyle = '#fff0a6'; c.beginPath(); c.moveTo(0, -radius * .45); c.lineTo(radius * .3, 0); c.lineTo(0, radius * .45); c.lineTo(-radius * .3, 0); c.fill(); 
+        paintCoinFace(c, radius);
       }
       context.drawImage(coinFace, -radius * 1.25, -radius * 1.25, radius * 2.5, radius * 2.5); context.restore();
     }
@@ -1058,7 +1067,7 @@
       // Leave straight stretches between bends and rises, and lead into
       // each portal along a level road without changing lane coordinates.
       const clearance = tunnel ? smooth((tunnel.z - 22) / 42) : smooth((distance - lastTunnelExit) / 30);
-      const tilt = pulse * clearance;
+      const tilt = reducedMotion?.matches ? 0 : pulse * clearance;
       const direction = section % 4 < 2 ? 1 : -1;
       curve = section % 2 === 0 ? (map?.curve || 0) * tilt * direction : 0;
       climb = section % 2 === 1 ? (map?.climb || 0) * tilt * direction : 0;
@@ -1148,7 +1157,7 @@
       resolution = next; resize(width, height); return true;
     }
     function diagnostics() {
-      return { ...metrics, resolution, destroyed, 
+      return { ...metrics, resolution, destroyed,
         bitmapBytes: (canvas.width * canvas.height + background.width * background.height + (scenerySprite ? scenerySprite.width * scenerySprite.height : 0) + (coinFace ? coinFace.width * coinFace.height : 0)) * 4 };
     }
     resize(options.width || 1, options.height || 1);

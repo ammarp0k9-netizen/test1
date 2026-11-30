@@ -59,7 +59,7 @@ export async function browser(root, { fixture = true, remoteStyles = true, basel
     socket.send(JSON.stringify({ id: next, method, params }));
   });
   const run = async (fn, ...args) => {
-    const result = await send('Runtime.evaluate', { expression: '(' + fn.toString() + ')(...' + JSON.stringify(args) + ')', awaitPromise: true, returnByValue: true });
+    const result = await send('Runtime.evaluate', { expression: '(' + fn.toString() + ')(...' + JSON.stringify(args) + ')', awaitPromise: true, returnByValue: true, userGesture: true });
     if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   };
