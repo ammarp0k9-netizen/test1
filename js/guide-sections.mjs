@@ -96,6 +96,8 @@ export const GUIDE_SECTIONS = [
     enter: app => app.toggleProfileModal?.(), leave: app => app.closeProfileModal?.(true), steps: [
       { topic: 'profile', target: '#profileModalTitle', title: 'ملفك الشخصي',
         copy: 'من هون بتشوف هويتك وتقدّمك، وبتوصل للمظهر وإعداداتك وحسابك.' },
+      { topic: 'profile-identity', target: '.profile-edit-identity', title: 'اسمك وصورتك',
+        copy: 'اختار شخصية من LootLingua أو ارفع صورتك وقصّها. بتقدر تعاين الاسم والصورة وتحفظهم أو تلغي التعديل؛ رتبتك وتقدّمك ما بتتغير.' },
       { topic: 'xp', target: '#xpValue', title: 'خبرتك في LootLingua',
         copy: 'تابع خبرتك وتقدّمك من الشريط. دليل الرتب يوضح الدرجة التالية وما تفتحه.' },
       { topic: 'ranks', target: '#xpRanksGuideToggle', title: 'رتبتك الشخصية',

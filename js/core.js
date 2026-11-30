@@ -1048,10 +1048,11 @@ function syncHeroAvatar() {
     }
   }
   if (typeof renderProfileTitlePicker === 'function') renderProfileTitlePicker();
+  window.LootLinguaIdentity?.paint();
 }
 
 function getProfileDisplayName() {
-  return window.auth?.currentUser?.displayName || localStorage.getItem('lootlinguaDisplayName') || '';
+  return window.LootLinguaIdentity?.current()?.displayName ?? (localStorage.getItem('lootlinguaDisplayName') || window.auth?.currentUser?.displayName || '');
 }
 
 window.setLootlinguaDisplayName = function(name) {
@@ -1261,7 +1262,10 @@ window.goBackFromSubView = function() {
       typeof window.returnFromAdminView === 'function') {
     return window.returnFromAdminView();
   }
-  if (viewBackTarget === 'worlds') loadWorldsView();
+  if (currentView === 'customWorld' || currentView === 'starred') {
+    window.rememberWorldDestination?.({ tab: 'custom' });
+    loadWorldsView({ tab: 'custom', fresh: true });
+  } else if (viewBackTarget === 'worlds') loadWorldsView();
   else loadPersonalDictionary();
 }
 

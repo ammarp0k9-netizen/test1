@@ -1936,6 +1936,7 @@ window.getLootlinguaProfilePayload = function() {
     oasisMode:        document.documentElement.getAttribute('data-oasis-mode') || 'light',
     themeIntroSeen:   getThemeIntroSeenList(),
     displayName:      localStorage.getItem('lootlinguaDisplayName') || '',
+    ...(window.LootLinguaIdentity?.payload() || {}),
     addedGameWords:   loadJSON('addedGameWords', []),
     dailyLootState:   typeof getLootState === 'function' ? getLootState() : loadJSON('lootlinguaDailyLootState', {}),
     titlesState:      typeof getTitleState === 'function' ? getTitleState() : loadJSON('lootlinguaTitlesState', {}),
@@ -2270,6 +2271,7 @@ function getGuestProgressSnapshot() {
   const bots = window.LootLinguaBots?.guestProgress?.();
   const owned = typeof hasDirtyGuestData === 'function' && hasDirtyGuestData();
   const profile = owned && window.getLootlinguaProfilePayload ? { ...window.getLootlinguaProfilePayload() } : {};
+  Object.assign(profile, window.LootLinguaIdentity?.payload('guest') || {});
   const runner = window.LootLinguaGateRunner?.guestShopProfile?.();
   if (runner) Object.assign(profile, runner);
   const lastPersonalQuiz = window.getLastPersonalTrustedQuizAt?.('guest');

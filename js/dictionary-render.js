@@ -316,6 +316,7 @@ function renderDictionaryWordDetail(indexMap, { hoverOnly = false } = {}) {
       <div class="dictionary-detail-word">
         <button type="button" class="star-btn ${word.starred ? 'active' : ''}" aria-label="كلمة صعبة" aria-pressed="${Boolean(word.starred)}" data-action="star" data-id="${id}"><i class="fas fa-star" aria-hidden="true"></i></button>
         <h2 id="dictionaryDetailTitle" dir="ltr" lang="en" tabindex="-1">${escapeHtml(word.word)}</h2>
+        ${renderMasteryIndicator(word)}
       </div>
       <div class="dictionary-detail-actions">
         <button type="button" class="icon-circle sound-btn" aria-label="نطق الكلمة" data-action="sound" data-id="${id}"><i class="fas fa-volume-up" aria-hidden="true"></i></button>

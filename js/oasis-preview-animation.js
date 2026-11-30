@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  const LIGHT_COLOR = "#dff7f3";
-  const DARK_COLOR = "#0b1718";
+  const LIGHT_COLOR = "var(--oasis-mini-light)";
+  const DARK_COLOR = "var(--oasis-mini-dark)";
 
    const ANIMATION_DURATION = 330;
    const ANIMATION_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";

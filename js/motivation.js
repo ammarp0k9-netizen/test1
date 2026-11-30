@@ -93,7 +93,14 @@
     }
     if (queuedGates.size) schedule();
   }
-  function openHistory() { root.loadTreasureView?.(); setTimeout(() => document.getElementById('motivationRewardsPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100); }
+  function openHistory() {
+    if (typeof currentView === 'undefined' || currentView !== 'treasure') root.loadTreasureView?.();
+    const history = document.getElementById('motivationHistory');
+    if (history) {
+      history.open = true;
+      history.scrollIntoView({ behavior: root.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
+    }
+  }
   function makeGoal(worldId, progress, context = {}) {
     if (worldId && progress?.clearedBy === 'gate-clear') observeGates({ worldId }, { rankId: progress.rankId }, [progress]);
     const node = element('aside', 'motivation-goal'); node.dataset.motivationGoal = ''; if (worldId) node.dataset.worldId = worldId;
@@ -113,17 +120,32 @@
       element('strong', '', goal.kind === 'station' ? `${goal.count} / ${goal.target} بوابات — مكافأة ${goal.xp} XP` : `${goal.count} / ${goal.target} كلمات — مكافأة ${goal.xp} XP`));
     const waiting = Number(node.dataset.reviewAt) > Date.now();
     copy.append(element('span', '', !goal.remaining ? 'اكتمل الهدف؛ المكافأة بانتظار تأكيد الحفظ.' : waiting && goal.kind === 'station' ? 'تقدّمك محفوظ. تابع بعد حلول موعد المراجعة الموثّقة.' : goal.kind === 'station' ? `باقي ${goal.remaining} بوابات مكتملة في هذا العالم للمكافأة.` : `باقي ${goal.remaining} كلمات مختلفة لإتقانها لأول مرة.`));
-    const meter = element('progress'); meter.max = goal.target; meter.value = Math.min(goal.count, goal.target); meter.setAttribute('aria-label', 'التقدم نحو المكافأة'); copy.append(meter);
-    node.append(copy, button('سجل المكافآت', openHistory));
+    copy.append(element('small', '', 'مكافأة إضافية لتعلّمك · جاهزية البوابة تظهر في قسم المراجعة.'));
+    node.append(copy);
   }
   function render() {
     document.querySelectorAll('[data-motivation-goal]').forEach(renderGoal);
     const panel = document.getElementById('motivationRewardsPanel'); if (!panel) return;
     const rewards = Object.values(current().rewards).sort((a, b) => b.at - a.at);
     panel.replaceChildren(element('h3', '', 'إنجازاتك ومكافآت التعلّم'), makeGoal());
+    const milestones = element('div', 'motivation-milestones');
+    for (const milestone of P.MASTERY) {
+      const earned = Boolean(current().rewards['mastery:' + milestone.target]);
+      const tile = element('article', 'motivation-milestone' + (earned ? ' is-earned' : ''));
+      const icon = element('i', 'fa-solid ' + (earned ? 'fa-medal' : 'fa-lock')); icon.setAttribute('aria-hidden', 'true');
+      tile.append(icon, element('strong', '', milestone.target + ' كلمة'),
+        element('span', '', '+' + milestone.xp + ' XP'),
+        element('small', '', earned ? 'مكتمل · المكافأة محفوظة' : 'لم يُفتح بعد'));
+      milestones.append(tile);
+    }
+    panel.append(milestones);
     const guide = element('p', 'motivation-guide', 'مكافآت إضافية: 10 كلمات ← 20 XP · 25 ← 35 XP · 50 ← 60 XP · 100 ← 100 XP. وكل 3 بوابات تجتازها بالتعلّم في العالم تمنح 25 XP. كل إنجاز يُصرف مرة واحدة.');
     panel.append(guide);
     if (!rewards.length) panel.append(element('p', '', 'أول إنجاز قادم! تقدّمك نحو المكافأة ظاهر بالأعلى.'));
+    const wasOpen = render.historyOpen;
+    const history = element('details', 'motivation-history'); history.id = 'motivationHistory'; history.open = Boolean(wasOpen);
+    history.addEventListener('toggle', () => { render.historyOpen = history.open; });
+    history.append(element('summary', '', 'سجل المكافآت · ' + rewards.length));
     for (const award of rewards.slice(0, historyLimit)) {
       const row = element('article', 'motivation-history-row'), copy = element('div');
       copy.append(element('strong', '', award.title), element('span', '', award.reason), element('small', '', new Date(award.at).toLocaleDateString('ar')));
@@ -132,9 +154,10 @@
         if (vault.canClaimAchievement()) copy.append(button('استلم الصندوق', () => void vault.claimAchievement(award)));
         else copy.append(element('small', '', 'صندوقك محفوظ. أفرغ خانة في الخزنة لاستلامه.'));
       }
-      row.append(copy, element('b', '', `+${award.xp} XP`)); panel.append(row);
+      row.append(copy, element('b', '', `+${award.xp} XP`)); history.append(row);
     }
-    if (rewards.length > historyLimit) panel.append(button('عرض المزيد', () => { historyLimit += 20; render(); }));
+    if (rewards.length > historyLimit) history.append(button('عرض المزيد', () => { historyLimit += 20; render(); }));
+    panel.append(history);
   }
   function blocked() {
     return document.hidden || activeJob || root.__entryExperienceActive || root.__lootlinguaRunnerInputActive || root.__applyingCloudProfile ||
@@ -161,7 +184,13 @@
     const summary = element('div', 'motivation-celebration-summary');
     for (const award of awards) summary.append(element('p', '', award.reason));
     if (awards.length) summary.append(element('strong', 'motivation-xp', `+${awards.reduce((sum, item) => sum + item.xp, 0)} XP إضافية`));
-    for (const title of titles) summary.append(element('p', '', `لقب جديد: ${title.name} — ${title.how}`));
+    for (const title of titles) {
+      const unlocked = element('div', 'celebration-title');
+      const icon = element('span', 'celebration-title-art');
+      icon.innerHTML = typeof renderTitleIcon === 'function' ? renderTitleIcon(title, 'celebration-title-icon') : '✦';
+      unlocked.append(icon, element('small', '', 'لقب جديد في رحلتك'), element('strong', '', title.name), element('span', '', title.how));
+      summary.append(unlocked);
+    }
     const next = P.nextMastery(current());
     if (next && awards.some(item => item.kind === 'mastery')) summary.append(element('p', '', `الهدف القادم: ${next.target} كلمة — تقدّمك ${next.count}/${next.target}.`));
     card.append(summary);

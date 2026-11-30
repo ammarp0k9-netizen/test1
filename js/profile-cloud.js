@@ -1,16 +1,23 @@
 
 // نستورد setDoc و getDoc بشكل منفصل عشان ما يكسر الـ module الأول
 import { getApps }  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, doc, getDoc, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, doc, getDoc, getDocFromServer, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { GUIDE_TOUR, guideStorageKey } from './guide-coverage.mjs';
-import { applyProfileIntent, profileOperationId, profileStorageIntents, mergeOnboardingProgress } from './profile-sync-policy.mjs?v=streak-migration-1';
+import { GUIDE_TOUR, guideStorageKey } from './guide-coverage.mjs?v=identity-1';
+import { applyProfileIntent, profileOperationId, profileStorageIntents, mergeOnboardingProgress } from './profile-sync-policy.mjs?v=identity-1';
 import { needsStreakSettlement, streakCalendar, streakTimeZone } from './daily-streak.mjs?v=streak-days-1';
 
 // استخدم التطبيق الموجود فقط بدون إعادة تعريف إذا كان معرف مسبقًا
 let profileApp  = getApps()[0];
 let profileDb   = getFirestore(profileApp);
 let profileAuth = getAuth(profileApp);
+window.loadLootlinguaAvatar = async function(uid) {
+  if (profileAuth.currentUser?.uid !== uid) return null;
+  window.LootLinguaCloudBackoff?.assertAvailable();
+  const snapshot = await getDocFromServer(doc(profileDb, 'users', uid, 'meta', 'avatar'));
+  if (profileAuth.currentUser?.uid !== uid) return null;
+  return snapshot.exists() ? snapshot.data() : null;
+};
 
 function pendingGuestProfileMigrationKey(user) {
   return window.LootLinguaEntryExperience?.profileMigrationStorageKey({ uid: user?.uid }) ||
@@ -159,9 +166,10 @@ function botsOutboxPrefix(uid) { return `lootlingua:profile-outbox:bots-v1:${uid
 function treasureOutboxPrefix(uid) { return `lootlingua:profile-outbox:treasure-v1:${uid}:`; }
 function runnerOutboxPrefix(uid) { return `lootlingua:profile-outbox:runner-v1:${uid}:`; }
 function streakOutboxPrefix(uid) { return `lootlingua:profile-outbox:streak-v1:${uid}:`; }
+function identityOutboxPrefix(uid) { return `lootlingua:profile-outbox:identity-v1:${uid}:`; }
 function rejectedProfilePrefix(uid) { return `lootlingua:profile-rejected:v1:${uid}:`; }
 function profileOutboxPrefixes(uid) {
-  return [profileOutboxPrefix(uid), botsOutboxPrefix(uid), treasureOutboxPrefix(uid), runnerOutboxPrefix(uid), streakOutboxPrefix(uid)];
+  return [profileOutboxPrefix(uid), botsOutboxPrefix(uid), treasureOutboxPrefix(uid), runnerOutboxPrefix(uid), streakOutboxPrefix(uid), identityOutboxPrefix(uid)];
 }
 function profileReceiptId(id) {
   const encoded = encodeURIComponent(id);
@@ -190,6 +198,14 @@ function expectedProfileOutcome(commands, reason) {
     (['treasure-open', 'treasure-recover'].includes(type) && ['extra-chest-unavailable', 'extra-chest-waiting', 'treasure-full'].includes(reason)) ||
     (type === 'loot-open' && reason === 'chest-cooldown');
 }
+
+// Reuse the durable profile queue when a raw server snapshot reaches the avatar UI.
+// A queued newer choice must remain visible until that same queue is confirmed.
+window.getPendingLootlinguaIdentity = uid => {
+  if (profileAuth.currentUser?.uid !== uid) return null;
+  return readProfileOutbox(uid).flatMap(operation => operation.commands)
+    .filter(command => command.type === 'identity').at(-1) || null;
+};
 
 function recoverableProfileRejection(operation) {
   if (operation.recoveryChecked || !operation.rejected) return false;
@@ -280,7 +296,7 @@ function applyCanonicalProfile(data, owner) {
     // A lost acknowledgement may already be present in this snapshot; replaying
     // an additive counter or wallet locally would display it twice.
     for (const command of operation.commands) {
-      if (['max', 'titles', 'union', 'appearance', 'quest', 'exposure', 'loot-progress', 'onboarding', 'bots-audio'].includes(command.type)) {
+      if (['identity', 'max', 'titles', 'union', 'appearance', 'quest', 'exposure', 'loot-progress', 'onboarding', 'bots-audio'].includes(command.type)) {
         projected = applyProfileIntent(projected, command).profile;
       }
     }
@@ -290,6 +306,7 @@ function applyCanonicalProfile(data, owner) {
   try {
     if (typeof window.applyCanonicalLootlinguaProfile === 'function') window.applyCanonicalLootlinguaProfile(projected);
     else window.mergeLootlinguaProfileFromCloud?.(projected, { canonical: true });
+    window.LootLinguaIdentity?.accept(projected, owner.uid);
     syncOnboardingProgress(projected, owner);
     window.LootLinguaGateRunner?.acceptProfile?.(projected, owner.uid);
     window.LootLinguaBots?.acceptProfile?.(projected, owner.uid);
@@ -341,7 +358,9 @@ function queueProfileCommands(commands, options = {}) {
   // out of their queue so they cannot receipt a game command as unsupported.
   const hasRunnerPurchase = commands.some(command => command.type === 'runner-purchase' ||
     command.type === 'guest-import' && command.profile?.runnerUnlocks?.length);
-  const prefix = commands.some(command => command.type === 'streak-check' || command.streakAt)
+  const prefix = commands.some(command => command.type === 'identity' || command.type === 'guest-import' && command.profile?.avatar)
+    ? identityOutboxPrefix(owner.uid)
+    : commands.some(command => command.type === 'streak-check' || command.streakAt)
     ? streakOutboxPrefix(owner.uid)
     : hasRunnerPurchase ? runnerOutboxPrefix(owner.uid)
     : commands.every(command => command.type.startsWith('treasure-') || command.type === 'guest-import' && command.profile?.extraChestState)
@@ -439,6 +458,7 @@ async function transactProfileOutbox(owner, options = {}) {
       const consumed = new Set(consumedIds.filter((_id, index) => consumedRows[index].exists()));
       const unlocked = new Map(unlockIds.map((id, index) => [id, unlockRows[index].data()]));
       const newConsumed = new Set();
+      let identityPhoto;
       for (const [index, operation] of operations.entries()) {
         const receipt = receipts[index].data();
         const repairIndex = repairs.indexOf(operation);
@@ -472,6 +492,7 @@ async function transactProfileOutbox(owner, options = {}) {
         let applied = false, reason = '', reward;
         let freezes = 0;
         const consumedHere = new Set();
+        let operationPhoto;
         for (const command of operation.commands) {
           const event = unlocked.get(String(command.lockId));
           const lockedXP = Number(profile.dailyLootState?.lockedXP) || 0;
@@ -484,6 +505,7 @@ async function transactProfileOutbox(owner, options = {}) {
           if (next.effects.reward) reward = next.effects.reward;
           freezes += next.effects.streakFreezesUsed || 0;
           if (next.effects.consumedExtraId) consumedHere.add(next.effects.consumedExtraId);
+          if (Object.hasOwn(next.effects, 'identityPhoto')) operationPhoto = next.effects.identityPhoto;
         }
         if (reason === 'xp-not-confirmed') {
           outcomes[operation.id] = { applied: false, reason, deferred: true };
@@ -492,6 +514,7 @@ async function transactProfileOutbox(owner, options = {}) {
         const result = { applied: !reason && applied, reason, ...(!reason && reward ? { reward } : {}) };
         outcomes[operation.id] = result;
         if (!reason && applied) {
+          if (operationPhoto !== undefined) identityPhoto = operationPhoto;
           committedFreezes += freezes;
           for (const id of consumedHere) { consumed.add(id); newConsumed.add(id); }
         }
@@ -505,6 +528,11 @@ async function transactProfileOutbox(owner, options = {}) {
       if (JSON.stringify(profile) !== JSON.stringify(original) || !profileSnapshot.exists()) {
         profile = { ...profile, updatedAt: new Date(), _syncRevision: (Number(original._syncRevision) || 0) + 1 };
         transaction.set(reference, profile, { merge: true });
+      }
+      if (identityPhoto !== undefined) {
+        const avatarRef = doc(profileDb, 'users', owner.uid, 'meta', 'avatar');
+        if (identityPhoto) transaction.set(avatarRef, identityPhoto);
+        else if (original.avatar?.kind === 'upload') transaction.delete(avatarRef);
       }
       for (const id of newConsumed) transaction.set(doc(profileDb, 'users', owner.uid, 'meta', profileReceiptId(`extra-consumed:${id}`)), { type: 'profile-extra-consumed-v1', createdAt: new Date() });
       return { profile, outcomes, committedFreezes };
@@ -832,7 +860,7 @@ window.loadProfileFromCloud = async function(user, options = {}) {
       });
     }
     if (!isCurrent()) return abandoned();
-    if (user.displayName && typeof window.setLootlinguaDisplayName === "function") {
+    if (user.displayName && !window.LootLinguaIdentity?.current()?.displayName && typeof window.setLootlinguaDisplayName === "function") {
       window.setLootlinguaDisplayName(user.displayName);
     }
     if (!isCurrent()) return abandoned();

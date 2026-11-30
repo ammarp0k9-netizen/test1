@@ -1,0 +1,203 @@
+{
+  "date": "2026-11-30",
+  "baseline": "d02eb9161111368239a74341b790e40c1a28ff19",
+  "scope": [
+    "dictionary and private worlds",
+    "difficult words",
+    "quiz centering",
+    "profile and avatars",
+    "theme previews",
+    "motivation and chest presentation"
+  ],
+  "tests": {
+    "stageTwo": {
+      "passed": 157,
+      "failed": 0
+    },
+    "integrity": {
+      "passed": 193,
+      "failed": 0
+    },
+    "targeted": {
+      "passed": 56,
+      "failed": 0
+    },
+    "identityOnboardingAndGuestMigration": {
+      "passed": 82,
+      "failed": 0
+    },
+    "firestoreLegacyEmulator": {
+      "passed": 87,
+      "failed": 0
+    },
+    "avatarRules": "owner isolation, upload bounds, stale versions, replacement, legacy compatibility passed",
+    "browser": {
+      "viewports": [
+        [
+          320,
+          568
+        ],
+        [
+          390,
+          844
+        ],
+        [
+          768,
+          800
+        ],
+        [
+          1366,
+          540
+        ],
+        [
+          1366,
+          768
+        ],
+        [
+          1920,
+          1080
+        ]
+      ],
+      "errors": 0
+    },
+    "fullSuiteBaselineFailures": [
+      {
+        "test": "tests/admin-claim-state.test.mjs",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "tests/admin-cloud-api-static.test.mjs",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "tests/admin-cloud-gate-behavior.test.mjs",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "tests/admin-cloud-gate-static.test.mjs",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "tests/admin-cloud-rank-behavior.test.mjs",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "tests/admin-cloud-word-static.test.mjs",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "landing reuses the production Firebase project and navigates only internally",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "legacy onboarding CSS is deleted instead of merely hidden",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "the browser applies a protected failure receipt instead of a saved claim of passing",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "Rules structurally bind owner sessions and placement-cleared gates without XP fields",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "Rank reward is deliberately separate from completion and no new callable exists",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "Landing and app mount the same Auth controller through separate UI adapters",
+        "reproducedBeforeChanges": true
+      },
+      {
+        "test": "Worlds root classifies the shared terminal destination without a fake resume CTA",
+        "reproducedBeforeChanges": true
+      }
+    ]
+  },
+  "avatars": {
+    "images": [
+      {
+        "id": "word-explorer",
+        "bytes": 21924
+      },
+      {
+        "id": "traveler",
+        "bytes": 21888
+      },
+      {
+        "id": "world-discoverer",
+        "bytes": 22198
+      },
+      {
+        "id": "scholar",
+        "bytes": 21510
+      },
+      {
+        "id": "crown-guardian",
+        "bytes": 23570
+      },
+      {
+        "id": "knight",
+        "bytes": 22756
+      },
+      {
+        "id": "word-mage",
+        "bytes": 25104
+      },
+      {
+        "id": "scroll-guardian",
+        "bytes": 24690
+      },
+      {
+        "id": "loot-bot",
+        "bytes": 24002
+      },
+      {
+        "id": "gate-runner",
+        "bytes": 23680
+      },
+      {
+        "id": "treasure-guardian",
+        "bytes": 24530
+      },
+      {
+        "id": "gate-protector",
+        "bytes": 24444
+      }
+    ],
+    "total": 280296
+  },
+  "storage": {
+    "catalog": "Static WebP; only the chosen ID is stored in the profile. Gallery loads when opened.",
+    "upload": "One current compressed image in users/{uid}/meta/avatar; metadata and version remain in the profile. Owner-scoped local cache and existing durable profile outbox.",
+    "bytesLimit": 40960,
+    "dimensions": [
+      256,
+      256
+    ],
+    "indexing": "meta.data exempted; all 15 existing composite indexes preserved."
+  },
+  "resourceChecks": {
+    "initialGalleryImageLoads": 0,
+    "avatarReads": {
+      "firstUncachedUploadVersion": 1,
+      "repeatedNavigation": 0,
+      "returnToCachedOwner": 0
+    },
+    "measurement": "Avatar loader calls observed in isolated browser adapter; rules and writes verified in emulator, without production quota exhaustion.",
+    "typicalIdentityTransaction": {
+      "reads": 2,
+      "profileAndReceiptWrites": 2,
+      "extraWriteForUploadedPhoto": 1,
+      "photoDeletion": "Only when replacing an existing uploaded avatar."
+    }
+  },
+  "publication": {
+    "repository": "ammarp0k9-netizen/test1",
+    "branch": "main",
+    "url": "https://ammarp0k9-netizen.github.io/test1/",
+    "productionRepositoryChanged": false,
+    "sharedRules": "Additive rules extension tested against original app contracts and emulator suite."
+  }
+}

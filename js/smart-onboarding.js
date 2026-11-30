@@ -202,6 +202,21 @@
     }
   }
   const profileOpen = () => get('#profileModal')?.classList.contains('open');
+  function profileIdentityLesson() {
+    if (!profileOpen() || !get('.profile-edit-identity') || covered('profile-identity')) return false;
+    const english = document.documentElement.lang?.startsWith('en');
+    offer('profile-identity', {
+      explicit: true,
+      selector: '.profile-edit-identity',
+      title: english ? 'Make your profile yours' : 'خلّي ملفك يعبّر عنك',
+      text: english ? 'Change your name and choose a LootLingua character, or upload a photo and crop it before saving. Your rank and progress stay the same.'
+        : 'من هون بتغيّر اسمك وبتختار شخصية من LootLingua، أو بترفع صورتك وبتضبط قصّها قبل الحفظ. رتبتك وتقدّمك بظلّوا مثل ما هم.',
+      actionLabel: english ? 'Try it' : 'خلّينا نجرّب', dismissLabel: english ? 'Skip' : 'تخطي',
+      when: () => profileOpen() && !get('.identity-editor'),
+      onAccept: () => root.LootLinguaIdentity?.open(),
+    });
+    return true;
+  }
   const gateQuizSetup = () => view() === 'quiz' && visible(get('#quizReturnToGate'));
   const generalModes = () => view() === 'quiz' && setupOrigin === 'general' &&
     visible(get('#quizViewSetup')) && !gateQuizSetup();
@@ -313,6 +328,7 @@
   }
 
   function contextualSurface() {
+    if (profileOpen()) { profileIdentityLesson(); return; }
     if (gateQuizSetup()) {
       offerDiscovery('#quizReturnToGate', gateQuizSetup);
       return;
@@ -407,9 +423,11 @@
   }
 
   root.addEventListener('lootlingua:profile-opened', () => {
+    if (profileIdentityLesson()) return;
     if (number('#xpValue') > 0 && !covered('xp')) offer('xp', { when: profileOpen });
     else offer('profile', { selector: '#profileModalTitle', text: 'هنا تشوف رتبتك وخبرتك وتلاقي إعداداتك.', when: profileOpen });
   });
+  root.addEventListener('lootlingua:profile-identity-ready', profileIdentityLesson);
   root.addEventListener('lootlingua:trusted-quiz-completed', event => {
     const detail = event.detail;
     void qualifyDictionary(detail);

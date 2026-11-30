@@ -1,5 +1,5 @@
-import { GUIDE_TOUR, GUIDE_TOPICS, GUIDE_SIGNALS, DISCOVERY_TOPICS, guideStorageKey, readGuideCoverage, mergeGuideCoverage, selectDiscoveryTopic, isGuideCovered } from './guide-coverage.mjs';
-import { mountGuideTour } from './guide-tour.mjs';
+import { GUIDE_TOUR, GUIDE_TOPICS, GUIDE_SIGNALS, DISCOVERY_TOPICS, guideStorageKey, readGuideCoverage, mergeGuideCoverage, selectDiscoveryTopic, isGuideCovered } from './guide-coverage.mjs?v=identity-1';
+import { mountGuideTour } from './guide-tour.mjs?v=identity-1';
 
 const root = window;
 const panel = document.getElementById('lootlinguaGuide');

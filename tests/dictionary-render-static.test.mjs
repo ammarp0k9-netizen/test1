@@ -67,6 +67,7 @@ test('opening one card among 180 words only updates that card and preserves scro
     window: { words, scrollY: 912 },
     isReorderMode: false,
     dictionaryDetailMedia: { matches: false },
+    isEditableDictionaryView: () => true,
     selectDictionaryWordDetail: (id, options) => calls.push(['desktop', id, options.toggle]),
     persistDictionary() {
       throw new Error('full persistence must not run for expansion');
@@ -90,6 +91,11 @@ test('opening one card among 180 words only updates that card and preserves scro
   assert.deepEqual(calls, [['desktop', 'word-156', true]]);
   assert.equal(words[156].expanded, false);
   assert.equal(context.window.scrollY, 912);
+  calls.length = 0;
+  context.isEditableDictionaryView = () => false;
+  vm.runInContext('handleLiClick(157, element);', context);
+  assert.equal(words[157].expanded, true, 'difficult words expand inline on desktop');
+  assert.deepEqual(calls, [['toggle', 'show-example', true], ['attribute', 'aria-expanded', 'true']]);
 });
 
 test('Entry no longer attaches a game-dictionary search guide to the personal dictionary', () => {

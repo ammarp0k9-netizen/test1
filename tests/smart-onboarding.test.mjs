@@ -233,6 +233,21 @@ test('profile help runs outside the legacy order, and the full tour resumes at i
   assert.equal(h.opens, 0);
 });
 
+test('identity onboarding uses the existing coach, can be skipped, and preserves the legacy checkpoint', () => {
+  const key = legacyKey + 'user:alex', values = new Map([[key, old(2)]]);
+  const h = setup(values, 'alex');
+  h.emit('surface-ready', { kind: 'view' }); h.flush();
+  h.element('.profile-edit-identity');
+  h.emit('profile-opened'); h.flush();
+  assert.equal(h.active, coach); assert.match(h.copy, /صورتك.*قصّها/);
+  h.choose('تخطي');
+  assert.equal(values.get(contextualKey + 'profile-identity:user:alex'), 'skipped');
+  assert.equal(values.get(key), old(2));
+  const reloaded = setup(values, 'alex'); reloaded.element('.profile-edit-identity');
+  reloaded.emit('profile-opened'); reloaded.flush();
+  assert.doesNotMatch(reloaded.copy || '', /صورتك.*قصّها/);
+});
+
 test('a new dictionary learner sees search, meaning and save according to the existing draft and does not repeat a skipped explanation', () => {
   const h = setup();
   h.emit('surface-ready', { kind: 'view' }); h.flush();

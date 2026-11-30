@@ -38,9 +38,13 @@ function database(profile = {}) {
           return snap;
         },
         set: (ref, value, options) => writes.push([ref, value, options]),
+        delete: ref => writes.push([ref, undefined, { remove: true }]),
       });
       if ([...reads].some(([ref, version]) => version !== (versions.get(ref) || 0))) continue;
-      writes.forEach((args) => write(...args));
+      writes.forEach(([ref, value, options]) => {
+        if (options?.remove) { docs.delete(ref); versions.set(ref, (versions.get(ref) || 0) + 1); }
+        else write(ref, value, options);
+      });
       controls.commits++;
       if (controls.ackPause) {
         const pause = controls.ackPause; controls.ackPause = null;
@@ -100,6 +104,68 @@ test('stale full snapshots cannot overwrite XP, spendable balances, counters or 
   assert.equal(db.profile().streakFreezes, 0);
   assert.equal(db.profile().dailyStreak, 1);
   assert.equal(db.profile().perfectQuizzes, 9);
+});
+
+test('identity writes keep image bytes out of the profile and retries cannot revive an older image', async () => {
+  const db = database({ userXP: 100, streakFreezes: 2 });
+  const a = client(db);
+  const photo = { mime: 'image/webp', data: 'UklGRg==', version: 'upload-one' };
+  const upload = { type: 'identity', displayName: 'اسم عربي · Player',
+    avatar: { kind: 'upload', id: '', version: 'upload-one' }, photo };
+  db.controls.loseAck = true;
+  await a.root.commitProfileIntent(upload);
+  await a.root.flushProfileIntents();
+  assert.equal(db.profile().displayName, upload.displayName);
+  assert.deepEqual(db.profile().avatar, upload.avatar);
+  assert.equal(db.profile().identityPhoto, undefined);
+  assert.equal(db.profile().photo, undefined);
+  assert.deepEqual(db.docs.get('users/A/meta/avatar'), photo);
+  const catalog = { type: 'identity', displayName: 'Traveler',
+    avatar: { kind: 'catalog', id: 'traveler', version: 'catalog-two' } };
+  await a.root.commitProfileIntent(catalog);
+  assert.equal(db.docs.has('users/A/meta/avatar'), false);
+  assert.equal(db.profile().avatar.id, 'traveler');
+  assert.deepEqual([db.profile().userXP, db.profile().streakFreezes], [100, 2]);
+  const invalid = await a.root.commitProfileIntent({ ...catalog, displayName: '<'.repeat(31) });
+  assert.equal(invalid.reason, 'identity/invalid');
+  assert.equal(db.profile().displayName, 'Traveler');
+});
+
+test('guest identity adopts its photo with the profile and preserves an existing account identity', () => {
+  const guest = { displayName: 'Guest', avatar: { kind: 'upload', id: '', version: 'guest-photo' },
+    identityPhoto: { data: 'UklGRg==', mime: 'image/webp', version: 'guest-photo' } };
+  const imported = applyProfileIntent({ userXP: 50 }, { type: 'guest-import', profile: guest });
+  assert.deepEqual(imported.profile.avatar, guest.avatar);
+  assert.deepEqual(imported.effects.identityPhoto, guest.identityPhoto);
+  const existing = { displayName: 'Account', avatar: { kind: 'catalog', id: 'scholar', version: 'saved-avatar' } };
+  const merged = applyProfileIntent(existing, { type: 'guest-import', profile: guest });
+  assert.deepEqual(merged.profile.avatar, existing.avatar);
+  assert.equal(merged.profile.displayName, 'Account');
+  assert.equal(Object.hasOwn(merged.effects, 'identityPhoto'), false);
+});
+
+test('offline identity choices survive reload and only the last choice is restored to the same account', async () => {
+  const db = database({ userXP: 90, streakFreezes: 3 });
+  const cached = storage(), a = client(db, { storage: cached });
+  a.root.LootLinguaCloudBackoff = {
+    assertAvailable() { throw Object.assign(Error('Quota'), { code: 'resource-exhausted' }); },
+    classify: () => ({ temporary: true, reason: 'quota' }), pause: () => 60000, remaining: () => 60000,
+  };
+  const first = { type: 'identity', displayName: 'First', avatar: { kind: 'catalog', id: 'knight', version: 'first' } };
+  const last = { type: 'identity', displayName: 'آخر اختيار', avatar: { kind: 'catalog', id: 'scholar', version: 'second' } };
+  assert.equal((await a.root.commitProfileIntent(first)).deferred, true);
+  assert.equal((await a.root.commitProfileIntent(last)).deferred, true);
+  assert.equal(db.profile().avatar, undefined);
+  assert.deepEqual(a.root.getPendingLootlinguaIdentity('A'), last);
+  a.switchTo('B');
+  assert.equal(a.root.getPendingLootlinguaIdentity('A'), null);
+  const reloaded = client(db, { storage: cached });
+  assert.deepEqual(reloaded.root.getPendingLootlinguaIdentity('A'), last);
+  assert.equal((await reloaded.root.flushProfileIntents()).saved, true);
+  assert.deepEqual(db.profile().avatar, last.avatar);
+  assert.equal(db.profile().displayName, last.displayName);
+  assert.deepEqual([db.profile().userXP, db.profile().streakFreezes], [90, 3]);
+  assert.equal(reloaded.pending.length, 0);
 });
 
 const chestRolls = { xpRoll: .999, freezeRoll: 0 };

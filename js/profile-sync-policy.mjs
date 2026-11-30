@@ -1,5 +1,6 @@
-import { GUIDE_TOUR, mergeGuideCoverage } from './guide-coverage.mjs';
+import { GUIDE_TOUR, mergeGuideCoverage } from './guide-coverage.mjs?v=identity-1';
 import { recordDailyStreak, settleDailyStreak, streakCalendar, streakTimeZone } from './daily-streak.mjs?v=streak-days-1';
+import { normalizeIdentity, adoptGuestIdentity } from './identity-policy.mjs';
 
 // Profile synchronization operations are not XP awards. XP remains owned by
 // the existing XP-event transactions; only a receipted guest import can seed it.
@@ -238,6 +239,15 @@ export function applyProfileIntent(remote, intent, context = {}) {
   let reason = '';
   const effects = {};
   switch (intent.type) {
+    case 'identity': {
+      try {
+        const identity = normalizeIdentity(intent);
+        profile.displayName = identity.displayName;
+        profile.avatar = identity.avatar;
+        effects.identityPhoto = identity.photo;
+      } catch (_) { reason = 'identity/invalid'; }
+      break;
+    }
     case 'treasure-training':
     case 'treasure-achievement':
     case 'treasure-recover':
@@ -370,6 +380,12 @@ export function applyProfileIntent(remote, intent, context = {}) {
         profile.lastPersonalTrustedQuizAt = Math.max(number(profile.lastPersonalTrustedQuizAt), number(guest.lastPersonalTrustedQuizAt));
       }
       if (guest.lootBots) profile.lootBots = mergeBotsProgress(profile.lootBots, guest.lootBots);
+      const identity = adoptGuestIdentity(profile, guest);
+      if (identity) {
+        profile.displayName = identity.displayName;
+        profile.avatar = identity.avatar;
+        effects.identityPhoto = identity.photo;
+      }
       mergeGuestStreak(profile, guest);
       for (const [day, amount] of Object.entries(guest.activityMap || {})) profile.activityMap = { ...(profile.activityMap || {}), [day]: Math.max(number(profile.activityMap?.[day]), number(amount)) };
       profile.addedGameWords = unique([...(profile.addedGameWords || []), ...(guest.addedGameWords || [])]);

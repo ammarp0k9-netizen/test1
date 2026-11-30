@@ -61,6 +61,9 @@
     const stickyTop = toolsTop + titleHeight + 8;
     const available = desktop.matches && scroller.offsetWidth > 0;
     const workspaceTop = available ? Math.max(workspace.getBoundingClientRect().top, stickyTop) : 0;
+    const stop = available && matchMedia('(hover: hover) and (pointer: fine)').matches && isEditableDictionaryView()
+      ? Math.min(0, workspace.getBoundingClientRect().top - stickyTop) : 0;
+    setPixels(heading, '--dictionary-heading-stop', stop);
     const room = Math.floor(height - workspaceTop - 12);
     markEdges(viewportEdges, page.scrollTop, page.scrollHeight - page.scrollTop - height);
     setPixels(document.body, '--shell-content-top', headerBottom + 14);

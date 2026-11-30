@@ -187,6 +187,7 @@ function guestMigrationSnapshotFingerprint(snapshot) {
       dailyLootState: profile.dailyLootState || {},
       titlesState: profile.titlesState || {},
       activeTitleId: profile.activeTitleId || '',
+      ...(profile.avatar ? { avatar: profile.avatar, identityPhoto: profile.identityPhoto || null, displayName: profile.displayName || '' } : {}),
       dailyQuestState: profile.dailyQuestState || {},
       streakFreezes: profile.streakFreezes || 0,
       freezeSaves: profile.freezeSaves || 0,
@@ -270,6 +271,7 @@ function markGuestMigrationCompleteFlag(user, status, snapshotId) {
 const LEGACY_GUEST_PROFILE_KEY = 'lootlingua:retained-guest-profile:v1';
 
 function purgeStaleGuestLocalData({ keepSearchTrial = false } = {}) {
+  localStorage.removeItem('lootlingua:identity:v1:guest');
   localStorage.removeItem(LEGACY_GUEST_PROFILE_KEY);
   localStorage.removeItem(getWordsStorageKey('normal', 'guest'));
   localStorage.removeItem(getWordsStorageKey('gamer', 'guest'));
@@ -344,6 +346,7 @@ function hasMeaningfulGuestLoot(snapshot) {
   const lootState = p.dailyLootState;
   if (lootState && ((Number(lootState.totalOpens) || 0) > 0 || (Number(lootState.streak) || 0) > 0)) return true;
   if (Array.isArray(p.addedGameWords) && p.addedGameWords.length > 0) return true;
+  if (p.avatar) return true;
   if (Array.isArray(p.extraChests) && p.extraChests.length > 0) return true;
   return false;
 }

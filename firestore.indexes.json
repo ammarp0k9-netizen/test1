@@ -142,5 +142,7 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    { "collectionGroup": "meta", "fieldPath": "data", "indexes": [] }
+  ]
 }

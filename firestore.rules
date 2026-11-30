@@ -1016,7 +1016,7 @@ service cloud.firestore {
           return [
             'userXP', 'xpEconomyVersion', 'dailyStreak', 'maxStreak', 'lastActivityDate', 'streakState', 'activityMap',
             'quizExposureHistory', 'lastPersonalTrustedQuizAt', 'theme', 'oasisMode', 'themeIntroSeen',
-            'displayName', 'interestIds', 'onboardingProgress', 'addedGameWords', 'dailyLootState',
+            'displayName', 'avatar', 'interestIds', 'onboardingProgress', 'addedGameWords', 'dailyLootState',
             'titlesState', 'activeTitleId', 'dailyQuestDate', 'dailyQuestState', 'dailyQuestsByDay',
             'streakFreezes', 'freezeSaves', 'gameDictAdds', 'perfectQuizzes', 'extraChests',
             'extraChestState', 'runnerCoins', 'runnerUnlocks', 'runnerBestDistance', 'lootBots',
@@ -1041,7 +1041,17 @@ service cloud.firestore {
               data.streakState.keys().hasAll(['timeZone', 'settledThrough']) &&
               nonEmptyString(data.streakState.timeZone, 100) && data.streakState.settledThrough is string &&
               data.streakState.settledThrough.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))) &&
-            (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120));
+            (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+            (!('avatar' in data) || (data.avatar is map &&
+              data.avatar.keys().hasOnly(['kind', 'id', 'version']) &&
+              data.avatar.keys().hasAll(['kind', 'id', 'version']) &&
+              data.avatar.kind in ['default', 'catalog', 'upload'] &&
+              nonEmptyString(data.avatar.version, 100) &&
+              data.avatar.id is string &&
+              (data.avatar.kind == 'catalog' ? data.avatar.id in [
+                'word-explorer', 'traveler', 'world-discoverer', 'scholar', 'crown-guardian', 'knight',
+                'word-mage', 'scroll-guardian', 'loot-bot', 'gate-runner', 'treasure-guardian', 'gate-protector'
+              ] : data.avatar.id == '')));
         }
         function validProfileUpdate(before, after) {
           let changed = after.diff(before).affectedKeys();
@@ -1055,6 +1065,24 @@ service cloud.firestore {
           request.resource.data.get('_syncRevision', 1) == 1;
         allow update: if isOwner(uid) && validProfileUpdate(resource.data, request.resource.data);
         allow delete: if false;
+      }
+      match /meta/avatar {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid) &&
+          request.resource.data.keys().hasOnly(['mime', 'data', 'version']) &&
+          request.resource.data.keys().hasAll(['mime', 'data', 'version']) &&
+          request.resource.data.mime in ['image/webp', 'image/jpeg', 'image/png'] &&
+          nonEmptyString(request.resource.data.version, 100) &&
+          request.resource.data.data is string &&
+          request.resource.data.data.size() > 0 && request.resource.data.data.size() <= 54616 &&
+          request.resource.data.data.matches('[A-Za-z0-9+/]+={0,2}') &&
+          (request.resource.data.data.size() < 54616 || request.resource.data.data.matches('.*==')) &&
+          (request.resource.data.mime == 'image/webp' ? request.resource.data.data.matches('UklGR.*') :
+            request.resource.data.mime == 'image/png' ? request.resource.data.data.matches('iVBORw0KGgo.*') :
+            request.resource.data.data.matches('/9j/.*')) &&
+          getAfter(/databases/$(database)/documents/users/$(uid)/meta/profile).data.avatar.kind == 'upload' &&
+          getAfter(/databases/$(database)/documents/users/$(uid)/meta/profile).data.avatar.version == request.resource.data.version;
+        allow delete: if isOwner(uid);
       }
       match /meta/word_mastery {
         allow read: if isOwner(uid);

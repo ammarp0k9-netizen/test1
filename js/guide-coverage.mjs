@@ -4,7 +4,7 @@ export const GUIDE_TOPICS = Object.freeze([
   'dictionary', 'search', 'meaning', 'manual-meaning', 'save', 'ready', 'starred', 'custom-worlds',
   'quiz', 'placement', 'games', 'notices', 'quests', 'treasure', 'activity', 'profile',
   'xp', 'ranks', 'stats', 'full-stats', 'titles', 'appearance', 'settings', 'account',
-  'quiz-source', 'quiz-count', 'quiz-launch', 'treasure-extra', 'custom-world-form',
+  'quiz-source', 'quiz-count', 'quiz-launch', 'treasure-extra', 'custom-world-form', 'profile-identity',
 ]);
 
 export const DISCOVERY_TOPICS = Object.freeze(['dictionary', 'quiz', 'treasure', 'starred', 'custom-worlds']);

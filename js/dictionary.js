@@ -731,7 +731,7 @@ window.editWord = function(id, event) {
   const btn = document.getElementById('addBtn');
   btn.innerHTML = 'تحديث الكلمة <i class="fa-solid fa-floppy-disk"></i>';
   btn.style.background = 'var(--accent)';
-  if (dictionaryDetailMedia.matches) {
+  if (dictionaryDetailMedia.matches && isEditableDictionaryView()) {
     document.querySelector('.dictionary-workspace-scroll')?.scrollTo({ top: 0 });
     document.getElementById('wordInput')?.focus({ preventScroll: true });
   } else {
@@ -2581,7 +2581,7 @@ function handleLiClick(index, el, { focusDetail = false } = {}) {
   } else {
     const word = window.words[index];
     if (word) {
-      if (dictionaryDetailMedia.matches) {
+      if (dictionaryDetailMedia.matches && isEditableDictionaryView()) {
         selectDictionaryWordDetail(word.id, { toggle: true, focus: focusDetail });
         return;
       }

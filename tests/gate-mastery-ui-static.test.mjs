@@ -66,7 +66,8 @@ test('Crown is derived from permanent SRS history without a Functions projection
   assert.match(journey, /deriveGateCrownAchievement/);
   assert.doesNotMatch(journey, /progress\?\.masteryComplete === true/);
   assert.doesNotMatch(functionsIndex, /onDocumentWritten|gate-mastery|projectGateMastery/);
-  assert.deepEqual(JSON.parse(indexes).fieldOverrides, []);
+  // The only exemption is the independent avatar blob; mastery still needs no projection/index.
+  assert.deepEqual(JSON.parse(indexes).fieldOverrides, [{ collectionGroup: 'meta', fieldPath: 'data', indexes: [] }]);
 });
 
 test('multi-device SRS merging cannot clear mastered_once with a stale snapshot', () => {

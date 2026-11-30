@@ -1,4 +1,4 @@
-import { GUIDE_SECTIONS } from './guide-sections.mjs';
+import { GUIDE_SECTIONS } from './guide-sections.mjs?v=identity-1';
 
 const id = 'lootlinguaSectionTour';
 const checkpointKey = uid => 'lootlingua:guide-checkpoint:v1:' + (uid || 'guest');

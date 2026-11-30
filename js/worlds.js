@@ -6462,6 +6462,7 @@ async function loadPublishedWorlds(options) {
 }
 
 window.showPublishedWorldsTab = function() {
+  window.rememberWorldDestination?.({ tab: 'published' });
   setPublishedTabState('published');
   setPublishedTabsVisible(true);
   setAppViewRoute('worlds');
@@ -6484,10 +6485,25 @@ window.showCustomWorldsTab = function() {
   setTreasureDockActive('custom-worlds');
   setPublishedTabsVisible(true);
   renderCustomWorldCards();
+  window.rememberWorldDestination?.({ tab: 'custom' });
   setAppViewRoute('worlds', { tab: 'custom' });
 };
 
-window.loadWorldsView = function() {
+window.rememberWorldDestination = function(destination) {
+  try { sessionStorage.setItem('lootlingua:world-destination:' + getStorageUserId(), JSON.stringify(destination)); } catch (_) {}
+};
+function readWorldDestination() {
+  try { return JSON.parse(sessionStorage.getItem('lootlingua:world-destination:' + getStorageUserId()) || 'null'); } catch (_) { return null; }
+}
+window.loadWorldsView = function(options = {}) {
+  const destination = options.fresh || appRouteSyncing ? options : readWorldDestination();
+  if (destination?.worldId && customWorlds.some(world => String(world.id) === destination.worldId)) return window.loadCustomWorld(destination.worldId);
+  if (destination?.starred) return window.loadStarredView();
+  if (destination?.tab === 'custom') {
+    prepareWorldsShell();
+    window.showCustomWorldsTab();
+    return;
+  }
   window.ensureCustomWorldsFromCloud?.();
   prepareWorldsShell();
   setPublishedTabState('published');
@@ -6781,7 +6797,7 @@ window.loadPublishedContentRoute = function(route, options) {
 window.openPublishedWorldsRoot = function() {
   animatePublishedRouteChange('worlds');
   setAppViewRoute('worlds');
-  window.loadWorldsView();
+  window.loadWorldsView({ fresh: true });
 };
 
 window.openPublishedWorld = function(worldId, options) {
@@ -6832,7 +6848,7 @@ window.resumePublishedGateLesson = async function({ worldId, rankId, gateId }, e
 };
 
 window.resumePublishedLearning = async function(worldId) {
-  const loading = window.loadWorldsView();
+  const loading = window.loadWorldsView({ fresh: true });
   const navigation = window.__dictionaryNavigationGeneration;
   const owner = window.auth?.currentUser?.uid;
   const isCurrent = () => currentView === 'worlds' && navigation === window.__dictionaryNavigationGeneration &&
@@ -7163,6 +7179,7 @@ window.loadCustomWorld = function(worldId) {
   restoreViewScroll(getActiveDictionaryStorageScope());
   refreshFeatureUnlockUI();
   if (window.listenCustomWorldWordsFromCloud) window.listenCustomWorldWordsFromCloud(activeCustomWorldId);
+  window.rememberWorldDestination?.({ worldId: activeCustomWorldId });
   setAppViewRoute('customWorld', { params: { worldId: activeCustomWorldId } });
 };
 
@@ -7931,6 +7948,7 @@ window.loadStarredView = async function() {
   renderStarredWords();
   restoreViewScroll('starred');
   refreshFeatureUnlockUI();
+  window.rememberWorldDestination?.({ starred: true });
   setAppViewRoute('starred');
 };
 
@@ -7966,40 +7984,10 @@ function renderStarredWords() {
     return;
   }
 
-  listEl.innerHTML = starred.map(w => {
-    const ri = window.words.findIndex(x => x.id === w.id);
-    const safeId = w.id.replace(/'/g, "\\'");
-    const dispWord   = query ? highlightText(w.word, query) : escapeHtml(w.word);
-    const dispMeaning = query ? highlightText(w.meaning, query) : escapeHtml(w.meaning);
-    const cls = ['word-card',
-      isBulkDeleteMode && bulkSelectedWordIds.has(String(w.id)) ? 'bulk-selected' : '',
-      w.expanded ? 'show-example' : ''
-    ].filter(Boolean).join(' ');
-    return `
-      <li class="${cls}" data-action="toggle-expand" data-index="${ri}" data-id="${safeId}">
-        <div class="word-body" style="flex:1;min-width:0;" data-action="toggle-expand" data-index="${ri}">
-          <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:4px;">
-            <button class="star-btn active" data-tip="صعبة" data-action="star" data-id="${safeId}">
-              <i class="fas fa-star"></i>
-            </button>
-            <div>
-              <div class="word-text">
-                ${dispWord}
-                <span class="cat-tag tag-${safeClassToken(w.category)}">${escapeHtml(w.category)}</span>
-                ${renderMasteryIndicator(w)}
-              </div>
-              <div class="meaning-text">${dispMeaning}</div>
-            </div>
-          </div>
-          ${w.example ? `<div class="example-box"><b>Ex:</b> ${highlightText(w.example, query)}</div>` : ''}
-        </div>
-        <div class="actions">
-          <button class="icon-circle sound-btn" data-tip="نطق" data-action="sound" data-id="${safeId}"><i class="fas fa-volume-up"></i></button>
-          <button class="icon-circle edit-btn"  data-tip="تعديل" data-action="edit" data-id="${safeId}"><i class="fas fa-edit"></i></button>
-          <button class="icon-circle del-btn"   data-tip="حذف" data-action="delete" data-id="${safeId}"><i class="fas fa-trash-alt"></i></button>
-        </div>
-      </li>`;
-  }).join('');
+  listEl.classList.remove('dictionary-windowed');
+  const indices = new Map(window.words.map((word, index) => [String(word.id), index]));
+  listEl.innerHTML = starred.map(word => renderWordCard(word, query, indices)).join('');
+
 }
 
 // ── Quiz Full-Page View ──

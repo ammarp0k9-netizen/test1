@@ -1,4 +1,4 @@
-import { applyProfileIntent, TREASURE_CAPACITY, TREASURE_TYPES, treasureChests, treasureSlots } from './profile-sync-policy.mjs?v=streak-migration-1';
+import { applyProfileIntent, TREASURE_CAPACITY, TREASURE_TYPES, treasureChests, treasureSlots } from './profile-sync-policy.mjs?v=identity-1';
 
 const root = window;
 const guestKey = 'lootlingua:guest-treasure:v1';
@@ -85,7 +85,16 @@ async function training(game, runId, score) {
   if (!runId || score < (game === 'runner' ? 3 : 1)) return '';
   const day = todayStr();
   const result = await commit({ type: 'treasure-training', day, eventId: `${day}:${game}:${runId}`, game, score, ...awardRolls() });
-  if (result.applied) return 'كسبت صندوق تدريب. يجهز بعد 20 دقيقة.';
+  if (result.applied) {
+    try { root.LootLinguaNotificationStore?.upsert?.({
+      ownerId: owner(), kind: 'legacy', notificationType: 'achievement.treasure',
+      occurrenceKey: 'training-chest:' + day, title: 'صندوق تدريب جديد في خزنتك',
+      message: 'كسبته من اللعب والتعلّم. يجهز بعد 20 دقيقة، وستجده في الكنز.',
+      priority: 80, visualType: 'success', status: 'active', createdAt: Date.now(),
+      cta: { id: 'open-motivation-rewards', label: 'افتح الكنز' },
+    }); } catch (error) { console.warn('[Treasure] Notice unavailable; the chest is already saved.', error?.message); }
+    return 'كسبت صندوق تدريب. يجهز بعد 20 دقيقة.';
+  }
   if (result.reason === 'treasure-full') return 'الخزنة ممتلئة. افتح صندوقًا لتكسب صندوق تدريب في جولة قادمة.';
   if (result.reason === 'training-already-earned') return 'استلمت صندوق التدريب لهذا اليوم.';
   if (result.reason === 'save-failed') return 'تعذّر تأكيد صندوق التدريب الآن. راجع الخزنة بعد المزامنة.';
@@ -142,6 +151,7 @@ async function runAction(command) {
     } else if (result.reason === 'save-failed') {
       root.showToast?.('تعذّر تأكيد العملية الآن. راجع الخزنة بعد المزامنة.', 'warning', { persist: false });
     }
+    return result;
   } finally {
     pending = false;
     panel?.removeAttribute('aria-busy');
@@ -150,6 +160,75 @@ async function runAction(command) {
         document.activeElement === document.body && !panel.closest('[inert]')) {
       byId('treasureVaultHeading')?.focus({ preventScroll: true });
     }
+  }
+}
+
+let reveal = null;
+function chestArt() {
+  const art = document.createElement('span'); art.className = 'treasure-vault-icon'; art.setAttribute('aria-hidden', 'true');
+  for (const part of ['lid', 'lock']) {
+    const layer = document.createElement('span'); layer.className = 'vault-chest-' + part; art.append(layer);
+  }
+  return art;
+}
+function revealChest(chest, source) {
+  if (reveal || pending) return;
+  const uid = owner(), session = generation();
+  const shell = document.createElement('section');
+  shell.className = 'chest-reveal'; shell.setAttribute('role', 'dialog'); shell.setAttribute('aria-modal', 'true');
+  shell.setAttribute('aria-labelledby', 'chestRevealTitle');
+  shell.innerHTML = '<div class="chest-reveal-card" tabindex="-1"><h2 id="chestRevealTitle"></h2><p>اضغط مطولًا على الصندوق لتكشف مكافأتك.</p><button type="button" class="chest-reveal-open" aria-label="اضغط مطولًا لفتح الصندوق"></button><div class="chest-reveal-result" role="status"></div><button type="button" class="entry-secondary chest-reveal-close">لاحقًا</button></div>';
+  shell.dataset.kind = chest.kind;
+  if (source) shell.style.setProperty('--chest-tone', getComputedStyle(source).getPropertyValue('--chest-tone'));
+  shell.querySelector('h2').textContent = 'صندوق ' + TREASURE_TYPES[chest.kind].label;
+  const card = shell.firstElementChild, trigger = shell.querySelector('.chest-reveal-open'), message = shell.querySelector('.chest-reveal-result');
+  const art = chestArt(); trigger.append(art);
+  let frame = 0, started = 0, opening = false;
+  const reset = () => { cancelAnimationFrame(frame); frame = 0; started = 0; trigger.style.setProperty('--hold', 0); trigger.classList.remove('is-holding'); };
+  shell.cancelHold = reset;
+  const close = () => {
+    if (opening || reveal !== shell) return;
+    reset(); root.LootLinguaModalFocus?.close(shell); root.unlockBackgroundScroll?.('extra-chest'); shell.remove(); reveal = null;
+  };
+  const open = async () => {
+    if (opening || trigger.disabled || uid !== owner() || session !== generation()) return;
+    trigger.classList.remove('is-holding');
+    opening = true; trigger.disabled = true; card.classList.add('is-opening'); message.textContent = 'جارٍ تأكيد المكافأة…';
+    try {
+      const result = await runAction({ type: 'treasure-open', chestId: chest.id, eventId: 'open:' + chest.id });
+      if (uid !== owner() || session !== generation()) return;
+      if (result?.reward && result.applied) {
+        message.textContent = '+' + result.reward.xp + ' XP' + (result.reward.freezes ? ' · تجميد سلسلة' : '');
+        card.querySelector('p').textContent = 'مكافأتك محفوظة. تستحق هذا الإنجاز!';
+        shell.querySelector('.chest-reveal-close').textContent = 'متابعة المغامرة';
+        card.classList.add('is-revealed');
+      } else {
+        message.textContent = result?.deferred ? 'الصندوق محفوظ. سنؤكد مكافأته عند عودة المزامنة.' : 'تعذّر تأكيد الفتح. يمكنك العودة إلى خزنتك وإعادة المحاولة.';
+        trigger.disabled = Boolean(result?.deferred);
+        card.classList.remove('is-opening');
+      }
+    } finally { opening = false; }
+  };
+  const tick = now => {
+    if (!started) started = now;
+    trigger.classList.add('is-holding');
+    const amount = Math.min(1, (now - started) / 850);
+    trigger.style.setProperty('--hold', amount);
+    if (amount === 1) { frame = 0; void open(); } else frame = requestAnimationFrame(tick);
+  };
+  trigger.addEventListener('pointerdown', event => { if (event.button !== 0 || opening || frame || trigger.disabled) return; trigger.setPointerCapture(event.pointerId); frame = requestAnimationFrame(tick); });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) trigger.addEventListener(name, reset);
+  trigger.addEventListener('keydown', event => { if (['Enter', ' '].includes(event.key) && !event.repeat) { event.preventDefault(); if (!frame && !opening && !trigger.disabled) frame = requestAnimationFrame(tick); } });
+  trigger.addEventListener('keyup', reset);
+  trigger.addEventListener('blur', reset);
+  shell.querySelector('.chest-reveal-close').addEventListener('click', close);
+  document.body.append(shell); reveal = shell;
+  root.lockBackgroundScroll?.('extra-chest'); root.LootLinguaModalFocus?.open(shell, { dialog: card, onEscape: close });
+  trigger.focus();
+  if (source && !root.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const from = source.querySelector('.treasure-vault-icon').getBoundingClientRect(), to = art.getBoundingClientRect();
+    art.animate([{ transform: `translate(${from.x + from.width / 2 - to.x - to.width / 2}px, ${from.y + from.height / 2 - to.y - to.height / 2}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+      { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }
 }
 
@@ -171,9 +250,7 @@ function draw() {
       const chest = slots[index];
       const slot = document.createElement(chest ? 'button' : 'span');
       slot.className = 'treasure-vault-slot';
-      const icon = document.createElement('span');
-      icon.className = 'treasure-vault-icon';
-      icon.setAttribute('aria-hidden', 'true');
+      const icon = chestArt();
       slot.append(icon);
       if (chest) {
         slot.type = 'button';
@@ -187,7 +264,7 @@ function draw() {
         time.dataset.chestTime = '';
         slot.append(name, time);
         slot.addEventListener('click', () => {
-          if (chest.readyAt <= Date.now()) void runAction({ type: 'treasure-open', chestId: chest.id, eventId: `open:${chest.id}` });
+          if (chest.readyAt <= Date.now()) revealChest(chest, slot);
           else root.showToast?.(`${describe(chest)}. يفتح بعد ${formatLootTime(chest.readyAt - Date.now())}.`, 'info', { persist: false });
         });
       } else slot.setAttribute('aria-label', 'خانة فارغة');
@@ -260,6 +337,11 @@ root.LootLinguaTreasure = Object.freeze({
 for (const name of ['lootlingua:auth-state', 'lootlingua:profile-loaded', 'lootlingua:surface-ready']) {
   root.addEventListener(name, refresh);
 }
+root.addEventListener('lootlingua:auth-state', () => {
+  if (!reveal) return;
+  reveal.cancelHold?.();
+  root.LootLinguaModalFocus?.close(reveal); root.unlockBackgroundScroll?.('extra-chest'); reveal.remove(); reveal = null;
+});
 root.addEventListener('storage', event => { if (event.key === guestKey && owner() === 'guest') refresh(); });
 if (owner() === 'guest') {
   try { finishGuestReward(readGuest()); } catch (error) { console.warn('[Treasure] Guest reward will be retried.', error?.message || error); }

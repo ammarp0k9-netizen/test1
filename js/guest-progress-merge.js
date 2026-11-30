@@ -1,7 +1,8 @@
-import { GUIDE_TOUR, mergeGuideCoverage, readGuideCoverage } from './guide-coverage.mjs';
+import { GUIDE_TOUR, mergeGuideCoverage, readGuideCoverage } from './guide-coverage.mjs?v=identity-1';
+import { adoptGuestIdentity } from './identity-policy.mjs';
 import { createGuestDictionaryMerge } from './guest-dictionary-merge.js?v=full-merge-1';
 import { savedGuestError } from './saved-guest-session.js';
-import { legacyWordMastery, mergeCanonical, mergeJourney, mergeMastery, mergeProfile, number, pickGate, time, union } from './guest-progress-policy.js?v=streak-migration-1';
+import { legacyWordMastery, mergeCanonical, mergeJourney, mergeMastery, mergeProfile, number, pickGate, time, union } from './guest-progress-policy.js?v=identity-1';
 
 const duplicateReasons = new Set(['word_transition_new_learning', 'word_transition_learning_reviewing', 'word_mastered_first',
   'word_remastered', 'daily_chest_unlock', 'motivation_milestone']);
@@ -58,6 +59,7 @@ export function createGuestProgressMerge({ firestore, getDatabase, assertCurrent
     ]);
     assertCurrent(selection);
     const creditedXP = receipt?.xpAdded ?? Math.max(0, number(guest?.userXP) - duplicateXP(sourceReceipts, targetReceipts));
+    if (guest?.avatar?.kind === 'upload') guest.identityPhoto = await read(userDoc(plan.source, sourceUid, 'meta', 'avatar'));
     return { ...plan, words, guest: guest || {}, account: account || {}, journeys, sourceReceipts, receipt,
       xpAdded: creditedXP, finalXP: receipt ? number(account?.userXP) : number(account?.userXP) + creditedXP };
   }
@@ -274,6 +276,11 @@ export function createGuestProgressMerge({ firestore, getDatabase, assertCurrent
         readGuideCoverage(globalThis.localStorage, plan.sourceUid));
       const guest = coverage ? { ...plan.guest, onboardingProgress: { ...plan.guest.onboardingProgress, [GUIDE_TOUR]: coverage } } : plan.guest;
       const merged = mergeProfile(target, guest, xpDeduplicated, consumed, counted);
+      const identity = adoptGuestIdentity(target, guest);
+      if (identity) {
+        const avatar = userDoc(plan.target, plan.targetUid, 'meta', 'avatar');
+        if (identity.photo) tx.set(avatar, identity.photo);
+      }
       tx.set(profile, { ...merged, _syncRevision: number(target._syncRevision) + 1, updatedAt: serverTimestamp() });
       const amounts = { sourceUid: plan.sourceUid, sourceXP: number(plan.guest.userXP), xpDeduplicated,
         xpAdded: number(plan.guest.userXP) - xpDeduplicated, runnerCoinsAdded: number(plan.guest.runnerCoins),
