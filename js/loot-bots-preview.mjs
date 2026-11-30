@@ -1,8 +1,9 @@
-import { createRenderer } from './loot-bots-renderer.mjs?v=6';
+import { previewLifetime } from './game-graphics.mjs?v=games-perf-1';
+import { createRenderer } from './loot-bots-renderer.mjs?v=games-perf-1';
 import { DEFAULT_ARENA, makeCover } from './loot-bots-arena.mjs?v=3';
 
 export function mountPreview(canvas) {
-  const renderer = createRenderer(canvas);
+  let renderer, observer;
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const player = { x: 315, y: 354, angle: 0, dx: 1, dy: 0 };
   const enemies = [
@@ -32,7 +33,7 @@ export function mountPreview(canvas) {
     renderer.draw(state);
   }
 
-  const allowed = () => visible && !document.hidden && !window.__lootlinguaRunnerInputActive && canvas.isConnected;
+  const allowed = () => !lifetime.closed && visible && !document.hidden && !window.__lootlinguaRunnerInputActive && canvas.isConnected;
   function tick() {
     timer = 0;
     if (!allowed()) return;
@@ -42,15 +43,18 @@ export function mountPreview(canvas) {
     draw();
     if (!motion.matches) timer = window.setTimeout(tick, 1000 / 24);
   }
-  function refresh() {
-    clearTimeout(timer); timer = 0; previous = 0;
-    if (!allowed()) return;
-    renderer.resize(); tick();
+  function stop() {
+    clearTimeout(timer); timer = 0; previous = 0; renderer?.destroy(); renderer = null;
   }
-  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; refresh(); }, { threshold: .1 }).observe(canvas);
-  window.addEventListener('resize', refresh);
-  document.addEventListener('visibilitychange', refresh);
-  window.addEventListener('lootlingua:runner-input-active', refresh);
-  window.addEventListener('lootlingua:runner-input-inactive', refresh);
-  motion.addEventListener('change', refresh);
+  function refresh(suspend = false) {
+    clearTimeout(timer); timer = 0; previous = 0;
+    if (suspend || !allowed()) { stop(); return; }
+    renderer ||= createRenderer(canvas); renderer.resize(); tick();
+  }
+  const lifetime = previewLifetime(canvas, refresh, () => { stop(); observer?.disconnect(); });
+  if (typeof IntersectionObserver === 'function') {
+    observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; refresh(); }, { threshold: .1 }); observer.observe(canvas);
+  } else { visible = true; refresh(); }
+  lifetime.listen(motion, 'change');
+  return { destroy: lifetime.destroy };
 }

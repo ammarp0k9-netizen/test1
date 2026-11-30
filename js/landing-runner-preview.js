@@ -1,3 +1,4 @@
+import { previewLifetime } from './game-graphics.mjs?v=games-perf-1';
 // Isolated, silent demonstration. No account, Firestore, rewards or game input.
 const host = document.querySelector('[data-landing-runner]');
 if (host) {
@@ -59,29 +60,31 @@ if (host) {
       if (state.over || !gate || gate.z + gate.length < -12) reset();
       draw();
     }
-    raf = requestAnimationFrame(frame);
+    raf = setTimeout(() => frame(performance.now()), 1000 / 30);
   }
-  async function resume() {
-    cancelAnimationFrame(raf); raf = 0; previous = 0;
-    if (!visible || document.hidden || !host.isConnected || loading) return;
+  function stop() { clearTimeout(raf); raf = 0; previous = 0; renderer?.destroy(); renderer = null; }
+  async function resume(suspend = false) {
+    clearTimeout(raf); raf = 0; previous = 0;
+    if (suspend || !visible || document.hidden || !host.isConnected) { stop(); return; }
+    if (loading || lifetime.closed) return;
     if (!renderer) {
       loading = true;
       try {
-        await Promise.all([import('./runner-engine.js?v=20261111-runner-1'), import('./runner-renderer.js?v=20261111-jump-4')]);
+        await Promise.all([import('./runner-engine.js?v=20261111-runner-1'), import('./runner-renderer.js?v=games-perf-1')]);
+        if (lifetime.closed || !visible || document.hidden || !host.isConnected) return;
         engine = window.LootLinguaRunnerEngine;
-        renderer = window.LootLinguaRunnerRenderer.createRenderer(canvas, { width: stage.clientWidth, height: stage.clientHeight, dprCap: 1 });
+        renderer = window.LootLinguaRunnerRenderer.createRenderer(canvas, { width: stage.clientWidth, height: stage.clientHeight, dprCap: 1, keepCanvasSize: true });
         reset(); draw(); host.classList.add('is-ready');
       } catch { toggle.hidden = true; return; }
       finally { loading = false; }
     }
-    if (allowed()) raf = requestAnimationFrame(frame);
+    if (allowed()) raf = setTimeout(() => frame(performance.now()), 1000 / 30);
   }
   const observer = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; void resume(); }); observer.observe(host);
   const resize = new ResizeObserver(() => { if (renderer && visible) { renderer.resize(stage.clientWidth, stage.clientHeight); draw(); } }); resize.observe(stage);
-  toggle.addEventListener('click', () => { paused = !paused; syncToggle(); void resume(); });
-  reduced.addEventListener('change', () => { paused = reduced.matches; syncToggle(); void resume(); });
-  document.addEventListener('visibilitychange', resume);
-  window.addEventListener('pagehide', () => { cancelAnimationFrame(raf); raf = 0; previous = 0; });
-  window.addEventListener('pageshow', resume);
+  const lifetime = previewLifetime(canvas, resume, () => { stop(); observer.disconnect(); resize.disconnect(); });
+  lifetime.listen(toggle, 'click', () => { paused = !paused; syncToggle(); void resume(); });
+  lifetime.listen(reduced, 'change', () => { paused = reduced.matches; syncToggle(); void resume(); });
+
   syncToggle();
 }

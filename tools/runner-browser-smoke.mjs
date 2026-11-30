@@ -17,6 +17,7 @@ const shortcuts = runtime.slice(runtime.indexOf("document.addEventListener('keyd
 const requests = [];
 const html = `<!doctype html><html lang="ar" dir="rtl" data-theme="lootlingua"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><style>body{margin:0;padding:24px;background:#09121c}main{height:1500px}main button{padding:12px;margin:8px}</style></head><body><main class="main-content" id="fixtureBackground"><button id="trigger">اللعب</button><button id="addBtn">إضافة كلمة خلف اللعبة</button></main><script>
 window.auth={currentUser:{uid:'runner-A'}};window.__lootlinguaAuthGeneration=1;
+window.LootLinguaJourneyCloud={getGateLessonAccess:async()=>({allowed:true})};
 window.fixtureWords=[{word:'lantern',meaning:'فانوس'},{word:'bridge',meaning:'جسر'},{word:'river',meaning:'نهر'},{word:'treasure',meaning:'كنز'}];
 window.fixtureIntents=[];window.fixtureToasts=[];window.fixtureAdds=0;window.fixtureReceipts=new Set();
 window.fixtureSpeech=[];Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[{lang:'en-US'}],speak:u=>fixtureSpeech.push({text:u.text,lang:u.lang}),cancel:()=>{}}});window.SpeechSynthesisUtterance=class{constructor(text){this.text=text}};
@@ -131,9 +132,12 @@ try {
   await evaluate(`document.documentElement.dataset.theme='glass';document.body.classList.add('perf-turbo','low-end-device');
     document.getElementById('trigger').focus();
     await LootLinguaGateRunner.launch(fixtureContext);`);
-  assert.ok(await evaluate(`document.body.classList.contains('runner-input-active') &&
-    getComputedStyle(document.getElementById('fixtureBackground')).visibility === 'hidden' &&
-    getComputedStyle(document.querySelector('.llr-primary')).transitionDuration !== '1e-06s'`));
+  const turboStyles = await evaluate(`({ownsInput:document.body.classList.contains('runner-input-active'),
+    background:getComputedStyle(document.getElementById('fixtureBackground')).visibility,
+    transition:getComputedStyle(document.querySelector('.llr-primary')).transitionDuration})`);
+  assert.equal(turboStyles.ownsInput, true, 'Runner owns input');
+  assert.equal(turboStyles.background, 'hidden', 'the background stops painting');
+  assert.notEqual(turboStyles.transition, '1e-06s', 'the game keeps its own styles');
   await evaluate(`document.querySelector('.llr-screen .llr-primary').click()`);
   await wait('LootLinguaGateRunner.getDiagnostics()?.distance > 0', 'Runner playing in Turbo');
   await key('Escape');
@@ -190,10 +194,13 @@ try {
       assert.equal(portraits.map, 'المدينة القديمة');
       assert.ok(await evaluate(`!document.querySelector('.llr-shop-lock').hidden && !document.querySelector('.llr-shop-buy').disabled && document.querySelector('.llr-primary').disabled`));
       await screenshot('characters-mobile');
+      const coinsBeforePurchase = await evaluate('fixtureRunnerProfile.runnerCoins');
+      const diverPrice = await evaluate(`(await import('/js/runner-shop.mjs')).runnerPrice('character:diver')`);
       await evaluate(`document.querySelector('.llr-shop-buy').click()`);
       await wait(`document.querySelector('.llr-shop-lock').hasAttribute('data-unlocking')`, 'character lock opening');
       await wait(`document.querySelector('.llr-shop-lock').hidden && !document.querySelector('.llr-primary').disabled`, 'character unlocked');
-      assert.ok(await evaluate(`fixtureRunnerProfile.runnerUnlocks.includes('character:diver') && fixtureRunnerProfile.runnerCoins === 302`));
+      assert.equal(await evaluate(`fixtureRunnerProfile.runnerUnlocks.includes('character:diver')`), true);
+      assert.equal(await evaluate('fixtureRunnerProfile.runnerCoins'), coinsBeforePurchase - diverPrice);
       report.checks.push({ name: 'seven distinct character previews, independent map selection and carousel wrap', names: portraits.names });
     }
     await evaluate(`window.fixtureNotes=0;const NativeAudio=window.AudioContext;if(NativeAudio&&!window.fixtureAudioInstrumented){window.fixtureAudioInstrumented=true;const original=NativeAudio.prototype.createOscillator;NativeAudio.prototype.createOscillator=function(...args){window.fixtureNotes++;return original.apply(this,args)}}document.querySelector('.llr-screen .llr-primary').click()`);

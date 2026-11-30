@@ -19,6 +19,7 @@ const sounds = [
 export function createBotsAudio(initial = {}) {
   let effects = initial.effects?.enabled !== false, speech = initial.speech?.enabled !== false;
   let context, output, utterance, next = 0, closed = false;
+  const voices = new Set();
   const synthesis = window.speechSynthesis;
   const canSpeak = Boolean(synthesis && window.SpeechSynthesisUtterance);
   function unlock() {
@@ -77,12 +78,16 @@ export function createBotsAudio(initial = {}) {
       envelope.gain.exponentialRampToValueAtTime(.001, at + duration);
       oscillator.connect(envelope).connect(output);
       oscillator.start(at); oscillator.stop(at + duration + .008);
-      oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+      voices.add(oscillator); oscillator.onended = () => { voices.delete(oscillator); oscillator.disconnect(); envelope.disconnect(); };
       at += duration * .83;
     }
   }
-  return { unlock, say, stopSpeech, set, play, canSpeak, close() {
-    closed = true; stopSpeech();
+  function pause() {
+    stopSpeech(); for (const voice of voices) { try { voice.stop(); } catch {} } voices.clear();
+    if (context?.state === 'running' && typeof context.suspend === 'function') void context.suspend().catch(() => {});
+  }
+  return { pause, unlock, say, stopSpeech, set, play, canSpeak, close() {
+    closed = true; pause();
     if (context && context.state !== 'closed') void context.close().catch(() => {});
   } };
 }

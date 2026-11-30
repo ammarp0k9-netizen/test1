@@ -1,7 +1,8 @@
+import { createQualityGovernor, graphicsPreset } from './game-graphics.mjs?v=games-perf-1';
 import { createBattle, prepareDeck, isFighting, canDecode, bossProgress, MAX_CELLS } from './loot-bots-engine.mjs?v=6';
 import { arenaForAspect } from './loot-bots-arena.mjs?v=3';
-import { createRenderer } from './loot-bots-renderer.mjs?v=6';
-import { createBotsAudio } from './loot-bots-audio.mjs?v=1';
+import { createRenderer } from './loot-bots-renderer.mjs?v=games-perf-1';
+import { createBotsAudio } from './loot-bots-audio.mjs?v=games-perf-1';
 
 const MOVEMENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
 const AIM = new Set(['KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyF']);
@@ -72,7 +73,7 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
     </section>`;
   const find = selector => dialog.querySelector(selector);
   const arena = find('.lb-arena'), canvas = find('canvas');
-  let geometry, renderer, view, battle;
+  let geometry, renderer, view, battle, graphics;
   const panel = find('.lb-panel'), core = find('.lb-core'), options = find('.lb-options');
   const station = find('.lb-station'), result = find('.lb-result');
   const meter = find('[data-meter]'), track = find('.lb-track'), meterFill = track.firstElementChild;
@@ -105,8 +106,10 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
   }
   function newRound() {
     find('[data-chest-result]').textContent = '';
+    graphics?.destroy(); renderer?.destroy();
     geometry = arenaForAspect(arena.clientWidth / arena.clientHeight);
     renderer = createRenderer(canvas, geometry, true);
+    graphics = createQualityGovernor(value => renderer.setQuality(value), graphicsPreset);
     battle = createBattle(deck, Math.random, geometry, lastBoss);
     lastAim = { x: 0, y: -1 };
     if (guideUntil !== Infinity) guideUntil = 0;
@@ -154,7 +157,7 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
     if (closed) return;
     if (mode !== 'intro') record();
     closed = true; cancelAnimationFrame(frame); lifetime.abort(); clearInput();
-    audio.close();
+    audio.close(); graphics?.destroy(); renderer?.destroy();
     dialog.close(); dialog.remove();
     window.unlockBackgroundScroll?.('loot-bots');
     document.body.classList.remove('runner-input-active');
@@ -164,7 +167,7 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
   }
   function setPanel(next, title, copy, label) {
     cancelAnimationFrame(frame); frame = 0;
-    audio.stopSpeech();
+    audio.pause();
     mode = next; clearInput(); core.hidden = true; station.hidden = true; result.hidden = true;
     arena.classList.remove('is-fighting');
     dashButton.disabled = true; combatControls.hidden = true; pause.hidden = true;
@@ -187,7 +190,7 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
       return;
     }
     audio.unlock(); audioOptions.hidden = true; sound.setAttribute('aria-expanded', 'false');
-    mode = 'play'; previous = 0; accumulator = 0; panel.hidden = true; pause.hidden = false;
+    mode = 'play'; previous = 0; accumulator = 0; graphics.reset(); panel.hidden = true; pause.hidden = false;
     lastPhase = null;
     arena.focus({ preventScroll: true });
     sync();
@@ -337,7 +340,9 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
         if (pendingAim && (battle.state.muzzleUntil !== previousShot || battle.state.time >= pendingAim.until)) pendingAim = null;
         dash = false; accumulator -= STEP;
       }
+      const renderStart = performance.now();
       sync(); renderer.draw(battle.state, joystick, mouse, fireDrag?.direction);
+      graphics.sample(now, performance.now() - renderStart);
       audio.play(battle.state.cues); battle.state.cues = 0;
     }
     if (mode === 'play') frame = requestAnimationFrame(tick);
@@ -461,7 +466,7 @@ export function openBattle({ words, source, isCurrent, returnFocus }) {
     dialog.showModal();
     newRound(); readAudioSettings();
   } catch (error) {
-    lifetime.abort(); audio.close(); dialog.remove();
+    lifetime.abort(); graphics?.destroy(); renderer?.destroy(); audio.close(); dialog.remove();
     throw error;
   }
   window.lockBackgroundScroll?.('loot-bots');

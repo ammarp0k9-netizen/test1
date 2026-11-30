@@ -5,7 +5,7 @@
   const GUEST_SHOP_KEY = 'lootlingua.runner.shop.v1:guest';
   const accountProgressKey = (uid, field) => `lootlingua.runner.progress.v1:user:${encodeURIComponent(uid)}:${field}`;
   const coinCount = value => Math.max(0, Math.floor(Number(value) || 0));
-  let shop;
+  let shop, graphicsModule;
   function progressValue(field, guestKey) {
     try {
       const uid = window.auth?.currentUser?.uid;
@@ -174,11 +174,12 @@
       document.head.append(link);
     });
     resources = Promise.all([
+      import('./game-graphics.mjs?v=games-perf-1').then(module => { graphicsModule = module; }),
       styles,
       module('LootLinguaRunnerMaps', 'js/runner-maps.js?v=20261114-maps-3'),
       module('LootLinguaRunnerEngine', 'js/runner-engine.js?v=20261114-maps-3'),
       module('LootLinguaRunnerCharacters', 'js/runner-characters.js?v=20261114-characters-2'),
-      module('LootLinguaRunnerRenderer', 'js/runner-renderer.js?v=20261114-characters-1'),
+      module('LootLinguaRunnerRenderer', 'js/runner-renderer.js?v=games-perf-1'),
       import('./runner-shop.mjs?v=20261114-runner-shop-1').then(module => { shop = module; }),
     ]).catch(error => { resources = null; throw error; });
     return resources;
@@ -218,6 +219,7 @@
   }
   function createCoinAudio() {
     const key = 'lootlingua.runner.sound.v1';
+    const voices = new Set();
     let enabled = true, context = null, master = null, closed = false, lastNote = -Infinity;
     try { enabled = localStorage.getItem(key) !== '0'; } catch {}
     function unlock() {
@@ -228,7 +230,12 @@
         if (context?.state === 'suspended') void context.resume().catch(() => {});
       } catch { /* Audio is optional; gameplay never waits for it. */ }
     }
+    function pauseAudio() {
+      for (const voice of voices) { try { voice.stop(); } catch {} } voices.clear();
+      if (context?.state === 'running' && typeof context.suspend === 'function') void context.suspend().catch(() => {});
+    }
     return {
+      pause: pauseAudio,
       get enabled() { return enabled; }, unlock,
       toggle() {
         enabled = !enabled;
@@ -247,12 +254,12 @@
             gain.gain.setValueAtTime(.0001, at); gain.gain.exponentialRampToValueAtTime(gate ? .022 : .035, at + .006);
             gain.gain.exponentialRampToValueAtTime(.0001, at + duration);
             note.connect(gain); gain.connect(master);
-            note.onended = () => { note.disconnect(); gain.disconnect(); };
+            voices.add(note); note.onended = () => { voices.delete(note); note.disconnect(); gain.disconnect(); };
             note.start(at); note.stop(at + duration + .01);
           }
         } catch { /* Unsupported or interrupted audio stays silent. */ }
       },
-      destroy() { closed = true; if (context) void context.close().catch(() => {}); },
+      destroy() { closed = true; pauseAudio(); if (context) void context.close().catch(() => {}); },
     };
   }
   async function launch(context) {
@@ -329,7 +336,7 @@
     document.body.classList.add('runner-input-active'); window.__lootlinguaRunnerInputActive = true;
     window.dispatchEvent(new CustomEvent('lootlingua:runner-input-active'));
     window.lockBackgroundScroll?.('runner');
-    let renderer, resizeObserver, raf = 0, previous = 0, destroyed = false, settled = false, gateId = null, feedbackUntil = 0, hudKey = '', rect, lastDueCheck = 0, gesture = null;
+    let renderer, graphics, resizeObserver, raf = 0, previous = 0, destroyed = false, settled = false, gateId = null, feedbackUntil = 0, hudKey = '', rect, lastDueCheck = 0, gesture = null;
     let gateZ = 0, mapNoticeUntil = 0;
     let settingsOpen = false, resumeAfterSettings = false, demoRenderer = null, demoRaf = 0, demoState = null, demoPrevious = 0, demoIndex = 0;
     let demoPlaying = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -642,7 +649,7 @@
       if (destroyed) return; saveRun(); destroyed = true; cancelAnimationFrame(raf);
       releasePicker?.(); releasePicker = null;
       cancelAnimationFrame(demoRaf); demoRenderer?.destroy();
-      resizeObserver?.disconnect(); renderer?.destroy(); audio.destroy(); speech.cancel();
+      resizeObserver?.disconnect(); graphics?.destroy(); renderer?.destroy(); audio.destroy(); speech.cancel();
       window.removeEventListener('resize', resize); window.removeEventListener('keydown', keyboard, true);
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('lootlingua:auth-state', authChanged);
@@ -673,9 +680,9 @@
     function setPaused(value) {
       if (!state.running || state.over) return;
       state.paused = value; pause.textContent = value ? 'متابعة' : 'إيقاف';
-      if (value) speech.cancel();
+      if (value) { speech.cancel(); audio.pause(); }
       if (value) { cancelAnimationFrame(raf); showScreen('استراحة قصيرة', 'خذ وقتك. الطريق ينتظرك.', 'متابعة الجري', () => setPaused(false)); }
-      else { audio.unlock(); screen.hidden = true; previous = performance.now(); raf = requestAnimationFrame(frame); viewport.focus({ preventScroll: true }); }
+      else { graphics?.reset(); audio.unlock(); screen.hidden = true; previous = performance.now(); raf = requestAnimationFrame(frame); viewport.focus({ preventScroll: true }); }
     }
     function finish(reason) {
       speech.cancel();
@@ -749,7 +756,9 @@
       }
       if (state.events.some(event => event.type === 'gate' && event.correct)) audio.play('gate');
       else if (state.events.some(event => event.type === 'coin')) audio.play();
+      const renderStart = performance.now();
       renderer.draw(state); syncHUD();
+      graphics?.sample(now, performance.now() - renderStart);
       if (state.over) finish('رحلة جميلة! حاول تحطيم رقمك');
       else if (!state.paused && state.running) raf = requestAnimationFrame(frame);
     }
@@ -787,6 +796,7 @@
     viewport.addEventListener('pointercancel', () => { gesture = null; });
     try {
       renderer = window.LootLinguaRunnerRenderer.createRenderer(canvas, { width: viewport.clientWidth, height: viewport.clientHeight });
+      graphics = graphicsModule.createQualityGovernor(value => renderer.setQuality(value), graphicsModule.graphicsPreset);
       resize(); resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null; resizeObserver?.observe(viewport);
       window.addEventListener('resize', resize); window.addEventListener('keydown', keyboard, true); document.addEventListener('visibilitychange', visibility);
       window.addEventListener('lootlingua:auth-state', authChanged);
@@ -822,46 +832,48 @@
       return true;
     } catch (error) { cleanup(); window.showToast?.('تعذّر تشغيل الرسومات. حاول مجددًا.', 'warning'); return false; }
   }
-  const previews = new WeakSet();
+  const previews = new WeakMap();
   function mountPreview(canvas) {
-    if (!canvas || previews.has(canvas) || !canvas.getClientRects().length) return;
-    previews.add(canvas);
-    let renderer, state, raf = 0, visible = false, previous = 0, loading = false;
+    if (!canvas || !canvas.getClientRects().length) return;
+    if (previews.has(canvas)) return previews.get(canvas);
+    let renderer, state, timer = 0, visible = false, previous = 0, loading = false, disposed = false, observer, lifetime;
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const allowed = () => visible && !document.hidden && !window.__lootlinguaRunnerInputActive && canvas.isConnected;
-    function draw(now) {
-      raf = 0;
-      if (!allowed()) return;
-      if (now - previous >= 33) {
-        const delta = previous ? Math.min(now - previous, 80) : 0;
-        previous = now; state.elapsed += delta; state.distance += delta * .014;
-        renderer.draw(state);
-      }
-      if (!reduced?.matches) raf = requestAnimationFrame(draw);
+    const allowed = () => !disposed && visible && !document.hidden && !window.__lootlinguaRunnerInputActive && canvas.isConnected;
+    function stop() { clearTimeout(timer); timer = 0; previous = 0; renderer?.destroy(); renderer = null; }
+    function destroy() {
+      if (disposed) return; disposed = true; stop(); observer?.disconnect(); lifetime?.destroy(); previews.delete(canvas);
     }
-    async function resume() {
-      cancelAnimationFrame(raf); raf = 0; previous = 0;
-      if (!allowed() || loading) return;
+    function draw() {
+      timer = 0; if (!allowed() || !renderer) return;
+      const now = performance.now(), delta = previous ? Math.min(now - previous, 80) : 0; previous = now;
+      state.elapsed += delta; state.distance += delta * .014; renderer.draw(state);
+      if (!reduced?.matches) timer = setTimeout(draw, 1000 / 24);
+    }
+    async function resume(suspend = false) {
+      clearTimeout(timer); timer = 0; previous = 0;
+      if (suspend || !allowed()) { stop(); return; }
+      if (loading) return;
       if (!renderer) {
         loading = true;
         try {
           await ensureResources();
-          if (!canvas.isConnected) return;
-          state = engine().createState([]); state.running = false;
-          renderer = window.LootLinguaRunnerRenderer.createRenderer(canvas, { width: 240, height: 132, dprCap: 1 });
-        } catch { previews.delete(canvas); return; }
-        finally { loading = false; }
+          if (!allowed()) return;
+          state ||= engine().createState([]); state.running = false;
+          renderer = window.LootLinguaRunnerRenderer.createRenderer(canvas, { width: 240, height: 132, dprCap: 1, keepCanvasSize: true });
+        } catch { destroy(); return; } finally { loading = false; }
       }
-      if (allowed()) { renderer.draw(state); if (!reduced?.matches) raf = requestAnimationFrame(draw); }
+      if (allowed()) draw();
     }
-    if (typeof IntersectionObserver === 'function') {
-      const observer = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; void resume(); });
-      observer.observe(canvas);
-    } else { visible = true; void resume(); }
-    document.addEventListener('visibilitychange', resume);
-    window.addEventListener('lootlingua:runner-input-active', resume);
-    window.addEventListener('lootlingua:runner-input-inactive', resume);
-    reduced?.addEventListener?.('change', resume);
+    const mounted = { destroy }; previews.set(canvas, mounted);
+    import('./game-graphics.mjs?v=games-perf-1').then(module => {
+      if (disposed || !canvas.isConnected) { destroy(); return; }
+      lifetime = module.previewLifetime(canvas, resume, () => { stop(); observer?.disconnect(); disposed = true; previews.delete(canvas); });
+      if (typeof IntersectionObserver === 'function') {
+        observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; void resume(); }); observer.observe(canvas);
+      } else { visible = true; void resume(); }
+      if (reduced?.addEventListener) lifetime.listen(reduced, 'change');
+    }).catch(destroy);
+    return mounted;
   }
   window.LootLinguaGateRunner = {
     render, launch, mountPreview, acceptProfile, refreshProgressUI, guestShopProfile, reviewIsDue, normalizeWords, RunnerCoinWallet, RunnerBestDistance, MAX_HEARTS,

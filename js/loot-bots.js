@@ -80,7 +80,7 @@
       link.onload = resolve; link.onerror = () => reject(new Error('Arena stylesheet unavailable'));
       document.head.append(link);
     });
-    resources = Promise.all([styles, import(new URL('js/loot-bots-game.mjs?v=10', base))])
+    resources = Promise.all([styles, import(new URL('js/loot-bots-game.mjs?v=games-perf-1', base))])
       .then(([, game]) => game)
       .catch(error => { link.remove(); resources = null; throw error; });
     return resources;
@@ -116,7 +116,7 @@
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();
-      import(new URL('js/loot-bots-preview.mjs?v=4', base)).then(module => module.mountPreview(preview)).catch(() => {});
+      import(new URL('js/loot-bots-preview.mjs?v=games-perf-1', base)).then(module => module.mountPreview(preview)).catch(() => {});
     });
     observer.observe(preview);
   }

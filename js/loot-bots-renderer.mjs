@@ -7,9 +7,10 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const { width: WIDTH, height: HEIGHT, station: STATION, docks: DOCKS } = arena;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let floor, scale = 0;
+  let floor, scale = 0, resolution = 1, destroyed = false, cacheBuilds = 0;
   let view = { fit: 1, left: 0, top: 0 };
-  const sprites = new Map();
+  const sprites = new Map(), covers = new Map();
+  let coinSprite;
 
   function disk(c, x, y, r, color) {
     c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
@@ -83,32 +84,60 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
     return bitmap;
   }
 
+  function clearBitmaps(cache) {
+    for (const image of cache.values()) image.width = image.height = 1;
+    cache.clear();
+  }
+  function coverSprite(object, hit) {
+    // Only the cracked/not-cracked appearance changes with HP. Sharing the
+    // other HP states avoids evicting/repainting identical cover under fire.
+    const key = object.kind + ':' + object.radius + ':' + (object.hp === 1) + ':' + (object.kind !== 'pillar' && hit);
+    if (covers.has(key)) return covers.get(key);
+    if (covers.size >= 16) { const first = covers.keys().next().value; const old = covers.get(first); old.width = old.height = 1; covers.delete(first); }
+    const size = object.radius + 10, entry = surface(size * 2, size * 2, Math.max(.9, scale));
+    entry.c.translate(size, size); paintCover(entry.c, { ...object, x: 0, y: 0, hitUntil: hit ? 1 : 0 }, 0);
+    covers.set(key, entry.bitmap); cacheBuilds++; return entry.bitmap;
+  }
+  function paintCover(c, object, time) {
+      const { x, y, radius: r } = object;
+      const hit = time < object.hitUntil;
+      disk(c, x, y + 5, r + 3, '#091521b9');
+      if (object.kind === 'pillar') {
+        disk(c, x, y, r, '#406178'); ring(c, x, y, r - 2, '#83a0ad', 2);
+        path(c, [x-15,y-8,x,y-17,x+15,y-8,x+15,y+8,x,y+17,x-15,y+8], '#1e3344');
+        line(c, x - 7, y, x + 7, y, '#90bfcc', 3);
+      } else if (object.kind === 'cell') {
+        disk(c, x, y, r, hit ? '#fff0bd' : '#725f54'); ring(c, x, y, r - 3, '#e0ad76', 2);
+        path(c, [x+1,y-15,x-10,y+2,x-1,y+2,x-4,y+14,x+12,y-3,x+3,y-3], '#fff1a1');
+      } else {
+        path(c, [x-r,y-9,x-9,y-r,x+9,y-r,x+r,y-9,x+r,y+9,x+9,y+r,x-9,y+r,x-r,y+9], hit ? '#ffebbe' : '#947256');
+        c.fillStyle = '#3c4144'; c.fillRect(x - 11, y - 10, 22, 20);
+        line(c, x - 12, y + 9, x + 12, y - 9, '#d7ad76', 3);
+      }
+      if (object.hp === 1) line(c, x - 9, y - 13, x + 6, y + 10, '#241b21', 2);
+  }
   function drawCover(cover, time) {
     for (const object of cover || []) {
       if (object.kind === 'station') continue;
-      const { x, y, radius: r } = object;
-      const hit = time < object.hitUntil;
-      disk(ctx, x, y + 5, r + 3, '#091521b9');
-      if (object.kind === 'pillar') {
-        disk(ctx, x, y, r, '#406178'); ring(ctx, x, y, r - 2, '#83a0ad', 2);
-        path(ctx, [x-15,y-8,x,y-17,x+15,y-8,x+15,y+8,x,y+17,x-15,y+8], '#1e3344');
-        line(ctx, x - 7, y, x + 7, y, '#90bfcc', 3);
-      } else if (object.kind === 'cell') {
-        disk(ctx, x, y, r, hit ? '#fff0bd' : '#725f54'); ring(ctx, x, y, r - 3, '#e0ad76', 2);
-        path(ctx, [x+1,y-15,x-10,y+2,x-1,y+2,x-4,y+14,x+12,y-3,x+3,y-3], '#fff1a1');
-      } else {
-        path(ctx, [x-r,y-9,x-9,y-r,x+9,y-r,x+r,y-9,x+r,y+9,x+9,y+r,x-9,y+r,x-r,y+9], hit ? '#ffebbe' : '#947256');
-        ctx.fillStyle = '#3c4144'; ctx.fillRect(x - 11, y - 10, 22, 20);
-        line(ctx, x - 12, y + 9, x + 12, y - 9, '#d7ad76', 3);
-      }
-      if (object.hp === 1) line(ctx, x - 9, y - 13, x + 6, y + 10, '#241b21', 2);
+      const size = object.radius + 10;
+      ctx.drawImage(coverSprite(object, time < object.hitUntil), object.x - size, object.y - size, size * 2, size * 2);
     }
+  }
+  function drawCoins(coins) {
+    if (!coins.length) return;
+    if (!coinSprite) {
+      const entry = surface(20, 22, Math.max(.9, scale)), c = entry.c;
+      disk(c,10,12,7,'#936438'); disk(c,10,10,6,'#ffd578'); line(c,10,7,10,13,'#fff1bd',2);
+      coinSprite = entry.bitmap; cacheBuilds++;
+    }
+    for (const coin of coins) if (coin.x >= -10 && coin.x <= WIDTH+10 && coin.y >= -12 && coin.y <= HEIGHT+12)
+      ctx.drawImage(coinSprite,coin.x-10,coin.y-10,20,22);
   }
 
   function sprite(kind, hit) {
     const key = kind + (hit ? '-hit' : '');
     if (sprites.has(key)) return sprites.get(key);
-    const { bitmap, c } = surface(64, 64, Math.max(1.4, scale));
+    const { bitmap, c } = surface(64, 64, Math.max(.9, scale * 1.15));
     c.translate(32, 32);
     const color = hit ? '#fff5de' : COLORS[kind];
     const player = kind === 'player', striker = kind === 'striker', gunner = kind === 'gunner';
@@ -130,6 +159,8 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
     return bitmap;
   }
   function robot(bot, kind, size, flash = false) {
+    const reach = size * 2.6; // Includes a rotated barrel and its shadow.
+    if (bot.x < -reach || bot.x > WIDTH+reach || bot.y < -reach || bot.y > HEIGHT+reach) return;
     disk(ctx, bot.x, bot.y + 4, size + 3, '#06101a99');
     ctx.save(); ctx.translate(bot.x, bot.y); ctx.rotate(bot.angle);
     const extent = size * 3.55;
@@ -140,7 +171,7 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
   function bossSprite(boss) {
     const key = `boss-${boss.id}`;
     if (sprites.has(key)) return sprites.get(key);
-    const { bitmap, c } = surface(104, 104, Math.max(1.25, scale));
+    const { bitmap, c } = surface(104, 104, Math.max(.9, scale * 1.15));
     c.translate(52, 52);
     const weapon = {
       ram: [18,-24, 48,0, 18,24, 25,0], siege: [-11,-23, 33,-23, 33,-12, 12,-12, 12,12, 33,12, 33,23, -11,23],
@@ -237,15 +268,12 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
   }
 
   function draw(s, moveStick, reticle, aimDirection) {
+    if (destroyed || !floor) return;
     ctx.drawImage(floor, 0, 0, WIDTH, HEIGHT);
     station(s);
     drawCover(s.cover, s.time);
     const fighting = isFighting(s);
-    for (const coin of s.coins) {
-      disk(ctx, coin.x, coin.y + 2, 7, '#936438');
-      disk(ctx, coin.x, coin.y, 6, '#ffd578');
-      line(ctx, coin.x, coin.y - 3, coin.x, coin.y + 3, '#fff1bd', 2);
-    }
+    drawCoins(s.coins);
     for (const enemy of s.enemies) {
       if (s.phase === 'boss-warning') {
         ctx.globalAlpha = Math.max(0, 1 - s.phaseTime / 1.2);
@@ -281,12 +309,18 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
       ring(ctx, x, y, 12 + s.phaseTime * 85, '#ffe3a3', 2);
       ctx.globalAlpha = 1;
     }
-    for (const shot of s.shots) {
-      const color = shot.hostile ? '#ff846d' : shot.powered ? '#ffe599' : '#8fffe2';
-      line(ctx, shot.x - shot.dx * 14, shot.y - shot.dy * 14, shot.x, shot.y, color, shot.hostile || shot.powered ? 4 : 2.5);
-      if (shot.hostile) disk(ctx, shot.x, shot.y, 4.5, '#fff2ce');
+    // Three batched paths retain all projectiles; hostile shots stay on top.
+    for (let group = 0; group < 3; group++) {
+      ctx.strokeStyle = group === 2 ? '#ff846d' : group === 1 ? '#ffe599' : '#8fffe2'; ctx.lineWidth = group ? 4 : 2.5; ctx.beginPath();
+      for (const shot of s.shots) {
+        if ((shot.hostile ? 2 : shot.powered ? 1 : 0) !== group || shot.x < -20 || shot.x > WIDTH+20 || shot.y < -20 || shot.y > HEIGHT+20) continue;
+        ctx.moveTo(shot.x-shot.dx*14,shot.y-shot.dy*14); ctx.lineTo(shot.x,shot.y);
+      }
+      ctx.stroke();
     }
-    if (!reducedMotion.matches) for (const spark of s.sparks) {
+    for (const shot of s.shots) if (shot.hostile) disk(ctx,shot.x,shot.y,4.5,'#fff2ce');
+    if (!reducedMotion.matches) for (let i = 0; i < s.sparks.length; i += resolution < .8 ? 2 : 1) {
+      const spark = s.sparks[i];
       ctx.globalAlpha = spark.life / .22;
       ctx.fillStyle = spark.color; ctx.fillRect(spark.x, spark.y, 3, 3);
     }
@@ -319,10 +353,11 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
   }
 
   function resize() {
+    if (destroyed) return view;
     const cssWidth = canvas.clientWidth || WIDTH;
     const cssHeight = fitted ? canvas.clientHeight || HEIGHT : cssWidth * HEIGHT / WIDTH;
     const fit = Math.min(cssWidth / WIDTH, cssHeight / HEIGHT);
-    const density = Math.min(window.devicePixelRatio || 1, 1.55, Math.sqrt(1250000 / (cssWidth * cssHeight)));
+    const density = Math.min(window.devicePixelRatio || 1, 1.55, Math.sqrt(1250000 / (cssWidth * cssHeight))) * resolution;
     const pixelWidth = Math.ceil(cssWidth * density), pixelHeight = Math.ceil(cssHeight * density);
     const nextScale = fit * density;
     view = { fit, left: (cssWidth - WIDTH * fit) / 2, top: (cssHeight - HEIGHT * fit) / 2 };
@@ -330,11 +365,33 @@ export function createRenderer(canvas, arena = DEFAULT_ARENA, fitted = false) {
     ctx.setTransform(nextScale, 0, 0, nextScale, view.left * density, view.top * density);
     if (!floor || Math.abs(nextScale - scale) > .04) {
       scale = nextScale;
-      floor = makeFloor(); sprites.clear();
-      for (const kind of Object.keys(COLORS)) { sprite(kind, false); sprite(kind, true); }
+      if (floor) floor.width = floor.height = 1;
+      clearBitmaps(sprites); clearBitmaps(covers);
+      if (coinSprite) coinSprite.width = coinSprite.height = 1; coinSprite = null;
+      floor = makeFloor(); cacheBuilds++;
+      sprite('player', false);
     }
     return view;
   }
 
-  return { draw, resize };
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true; if (floor) floor.width = floor.height = 1; floor = null;
+    clearBitmaps(sprites); clearBitmaps(covers);
+    if (coinSprite) coinSprite.width = coinSprite.height = 1; coinSprite = null;
+    if (fitted || !canvas.isConnected) canvas.width = canvas.height = 1;
+    else { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); }
+  }
+  function setQuality(value) {
+    const next = Math.max(.65, Math.min(1, value));
+    if (Math.abs(next - resolution) < .01 || destroyed) return false;
+    resolution = next; resize(); return true;
+  }
+  function diagnostics() {
+    let pixels = floor ? floor.width * floor.height : 0;
+    for (const cache of [sprites, covers]) for (const image of cache.values()) pixels += image.width * image.height;
+    if (coinSprite) pixels += coinSprite.width * coinSprite.height;
+    return { destroyed, cacheBuilds, cachedImages: sprites.size + covers.size + Number(Boolean(coinSprite)), bitmapBytes: pixels * 4, resolution };
+  }
+  return { draw, resize, setQuality, destroy, diagnostics };
 }
