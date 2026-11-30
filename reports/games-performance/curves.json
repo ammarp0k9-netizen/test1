@@ -1,0 +1,365 @@
+{
+  "checks": [
+    "No folded/reversed road depth at bends or rises in all 7 maps at 3 aspect ratios",
+    "No hard tangent kink at z=78",
+    "Player contact and lanes stay fixed",
+    "Reduced motion removes decorative camera bends"
+  ],
+  "views": [
+    {
+      "w": 390,
+      "h": 700,
+      "geometry": [
+        {
+          "version": "before",
+          "map": "classic",
+          "folds": 0,
+          "minStep": 0.39998183139533694,
+          "maxBend": 0,
+          "kink": 0
+        },
+        {
+          "version": "before",
+          "map": "volcano",
+          "folds": 0,
+          "minStep": 0.19400055170632413,
+          "maxBend": 16.7133036296662,
+          "kink": 0.42579915558815173
+        },
+        {
+          "version": "before",
+          "map": "forest",
+          "folds": 0,
+          "minStep": 0.3907689536885641,
+          "maxBend": 24.09825174510007,
+          "kink": 0.6139429685224229
+        },
+        {
+          "version": "before",
+          "map": "summit",
+          "folds": 0,
+          "minStep": 0.1403364420748403,
+          "maxBend": 20.2114369475033,
+          "kink": 0.5149199090833463
+        },
+        {
+          "version": "before",
+          "map": "desert",
+          "folds": 0,
+          "minStep": 0.36393689887285063,
+          "maxBend": 19.045392508224268,
+          "kink": 0.48521299125161477
+        },
+        {
+          "version": "before",
+          "map": "harbor",
+          "folds": 0,
+          "minStep": 0.39998183139533694,
+          "maxBend": 14.381214751108104,
+          "kink": 0.3663853199246603
+        },
+        {
+          "version": "before",
+          "map": "neon",
+          "folds": 0,
+          "minStep": 0.3371048440570803,
+          "maxBend": 21.766162866542004,
+          "kink": 0.5545291328589599
+        },
+        {
+          "version": "after",
+          "map": "classic",
+          "folds": 0,
+          "minStep": 0.39998183139533694,
+          "maxBend": 0,
+          "kink": 0
+        },
+        {
+          "version": "after",
+          "map": "volcano",
+          "folds": 0,
+          "minStep": 0.35816320349033504,
+          "maxBend": 11.842592385475683,
+          "kink": 0.00091164510538988
+        },
+        {
+          "version": "after",
+          "map": "forest",
+          "folds": 0,
+          "minStep": 0.3732453315872135,
+          "maxBend": 17.075365765104465,
+          "kink": 0.0013144650357048704
+        },
+        {
+          "version": "after",
+          "map": "summit",
+          "folds": 0,
+          "minStep": 0.3540498958274725,
+          "maxBend": 14.321274512668253,
+          "kink": 0.0011024545460713853
+        },
+        {
+          "version": "after",
+          "map": "desert",
+          "folds": 0,
+          "minStep": 0.37118867775581066,
+          "maxBend": 13.495047136937387,
+          "kink": 0.001038851399187024
+        },
+        {
+          "version": "after",
+          "map": "harbor",
+          "folds": 0,
+          "minStep": 0.37941529308136523,
+          "maxBend": 10.19013763401395,
+          "kink": 0.0007844388115927359
+        },
+        {
+          "version": "after",
+          "map": "neon",
+          "folds": 0,
+          "minStep": 0.3691320239244078,
+          "maxBend": 15.422911013642732,
+          "kink": 0.0011872587419077263
+        }
+      ]
+    },
+    {
+      "w": 1366,
+      "h": 768,
+      "geometry": [
+        {
+          "version": "before",
+          "map": "classic",
+          "folds": 0,
+          "minStep": 0.43883720930233494,
+          "maxBend": 0,
+          "kink": 0
+        },
+        {
+          "version": "before",
+          "map": "volcano",
+          "folds": 0,
+          "minStep": 0.2128463195863901,
+          "maxBend": 58.539417328523086,
+          "kink": 1.491388837265049
+        },
+        {
+          "version": "before",
+          "map": "forest",
+          "folds": 0,
+          "minStep": 0.4287293663325613,
+          "maxBend": 84.40567149694027,
+          "kink": 2.150374602568263
+        },
+        {
+          "version": "before",
+          "map": "summit",
+          "folds": 0,
+          "minStep": 0.15396912501927318,
+          "maxBend": 70.79185351356284,
+          "kink": 1.8035399892509076
+        },
+        {
+          "version": "before",
+          "map": "desert",
+          "folds": 0,
+          "minStep": 0.3992907690490597,
+          "maxBend": 66.70770811854959,
+          "kink": 1.6994896052556214
+        },
+        {
+          "version": "before",
+          "map": "harbor",
+          "folds": 0,
+          "minStep": 0.43883720930233494,
+          "maxBend": 50.37112653849658,
+          "kink": 1.2832880692745903
+        },
+        {
+          "version": "before",
+          "map": "neon",
+          "folds": 0,
+          "minStep": 0.3698521717654444,
+          "maxBend": 76.23738070691388,
+          "kink": 1.942273834577918
+        },
+        {
+          "version": "after",
+          "map": "classic",
+          "folds": 0,
+          "minStep": 0.43883720930233494,
+          "maxBend": 0,
+          "kink": 0
+        },
+        {
+          "version": "after",
+          "map": "volcano",
+          "folds": 0,
+          "minStep": 0.3929562004008176,
+          "maxBend": 30.763604966001594,
+          "kink": 0.0023681883981225837
+        },
+        {
+          "version": "after",
+          "map": "forest",
+          "folds": 0,
+          "minStep": 0.40950344951284023,
+          "maxBend": 44.35682576493252,
+          "kink": 0.0034145972254009394
+        },
+        {
+          "version": "after",
+          "map": "summit",
+          "folds": 0,
+          "minStep": 0.38844331427935685,
+          "maxBend": 37.202499028653165,
+          "kink": 0.0028638557373596996
+        },
+        {
+          "version": "after",
+          "map": "desert",
+          "folds": 0,
+          "minStep": 0.40724700645210987,
+          "maxBend": 35.056201007769346,
+          "kink": 0.0026986332910610145
+        },
+        {
+          "version": "after",
+          "map": "harbor",
+          "folds": 0,
+          "minStep": 0.4162727786949745,
+          "maxBend": 26.471008924233956,
+          "kink": 0.0020377435055252135
+        },
+        {
+          "version": "after",
+          "map": "neon",
+          "folds": 0,
+          "minStep": 0.4049905633913795,
+          "maxBend": 40.064229723164885,
+          "kink": 0.0030841523324625086
+        }
+      ]
+    },
+    {
+      "w": 2560,
+      "h": 1080,
+      "geometry": [
+        {
+          "version": "before",
+          "map": "classic",
+          "folds": 0,
+          "minStep": 0.6171148255814387,
+          "maxBend": 0,
+          "kink": 0
+        },
+        {
+          "version": "before",
+          "map": "volcano",
+          "folds": 0,
+          "minStep": 0.29931513691838063,
+          "maxBend": 109.70783921011662,
+          "kink": 2.794989328989004
+        },
+        {
+          "version": "before",
+          "map": "forest",
+          "folds": 0,
+          "minStep": 0.602900671405223,
+          "maxBend": 158.18339607040048,
+          "kink": 4.029984613890747
+        },
+        {
+          "version": "before",
+          "map": "summit",
+          "folds": 0,
+          "minStep": 0.21651908205831205,
+          "maxBend": 132.66994509130382,
+          "kink": 3.3799870955215283
+        },
+        {
+          "version": "before",
+          "map": "desert",
+          "folds": 0,
+          "minStep": 0.5615026439751887,
+          "maxBend": 125.01590979757475,
+          "kink": 3.1849878400105354
+        },
+        {
+          "version": "before",
+          "map": "harbor",
+          "folds": 0,
+          "minStep": 0.6171148255814387,
+          "maxBend": 94.39976862265848,
+          "kink": 2.4049908179672457
+        },
+        {
+          "version": "before",
+          "map": "neon",
+          "folds": 0,
+          "minStep": 0.5201046165452112,
+          "maxBend": 142.87532548294257,
+          "kink": 3.6399861028692158
+        },
+        {
+          "version": "after",
+          "map": "classic",
+          "folds": 0,
+          "minStep": 0.6171148255814387,
+          "maxBend": 0,
+          "kink": 0
+        },
+        {
+          "version": "after",
+          "map": "volcano",
+          "folds": 0,
+          "minStep": 0.5525946568137101,
+          "maxBend": 43.26131948343982,
+          "kink": 0.0033302649351298896
+        },
+        {
+          "version": "after",
+          "map": "forest",
+          "folds": 0,
+          "minStep": 0.5758642258774103,
+          "maxBend": 62.37678623193642,
+          "kink": 0.004801777348120595
+        },
+        {
+          "version": "after",
+          "map": "summit",
+          "folds": 0,
+          "minStep": 0.5462484107053456,
+          "maxBend": 52.31601425904341,
+          "kink": 0.004027297130505758
+        },
+        {
+          "version": "after",
+          "map": "desert",
+          "folds": 0,
+          "minStep": 0.5726911028232848,
+          "maxBend": 49.297782667175625,
+          "kink": 0.003794953065153095
+        },
+        {
+          "version": "after",
+          "map": "harbor",
+          "folds": 0,
+          "minStep": 0.5853835950399002,
+          "maxBend": 37.224856299704015,
+          "kink": 0.0028655768044245633
+        },
+        {
+          "version": "after",
+          "map": "neon",
+          "folds": 0,
+          "minStep": 0.5695179797691594,
+          "maxBend": 56.34032304820062,
+          "kink": 0.004337089217642642
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

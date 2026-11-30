@@ -1,0 +1,93 @@
+{
+  "label": "before",
+  "checks": [
+    {
+      "name": "30 preview mount/remove cycles",
+      "released": false
+    },
+    {
+      "name": "20 actual Loot Bots open/play/pause/resume/close cycles",
+      "passed": true
+    }
+  ],
+  "samples": [
+    {
+      "stage": "initial",
+      "heap": 744280,
+      "listeners": {
+        "window": 3,
+        "document": 0
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    },
+    {
+      "stage": "previews-10",
+      "heap": 1305176,
+      "listeners": {
+        "window": 53,
+        "document": 20
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    },
+    {
+      "stage": "previews-30",
+      "heap": 1459108,
+      "listeners": {
+        "window": 153,
+        "document": 60
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    },
+    {
+      "stage": "games-10",
+      "heap": 1756004,
+      "listeners": {
+        "window": 153,
+        "document": 60
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    },
+    {
+      "stage": "games-20",
+      "heap": 1764288,
+      "listeners": {
+        "window": 153,
+        "document": 60
+      },
+      "raf": 0,
+      "timers": 0,
+      "canvases": 0
+    }
+  ],
+  "warmModalOpenMs": [
+    70,
+    4.5,
+    6,
+    8.700000047683716,
+    4.8999998569488525,
+    7.299999952316284,
+    4.5,
+    7.300000190734863,
+    5.300000190734863,
+    5.5,
+    4.400000095367432,
+    7,
+    4.400000095367432,
+    9.600000143051147,
+    8.700000047683716,
+    11.600000143051147,
+    6.799999952316284,
+    10.299999952316284,
+    7.700000047683716,
+    10.200000047683716
+  ],
+  "errors": []
+}

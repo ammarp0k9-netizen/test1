@@ -230,9 +230,11 @@ try {
       await delay(240); assert.equal(await evaluate('fixtureNotes'), notes, 'muting stops new notes');
     } else assert.equal(await evaluate(`document.querySelector('.llr-sound').getAttribute('aria-pressed')`), 'false', 'mute preference survives reopening');
     if (width === 1280) {
-      const expected = await evaluate(`(()=>{const s=fixtureLiveState,g=s._pool.pop();Object.assign(g,fixtureEngine.createWordGate(s),{id:s._nextId++,active:true,bornAt:s.elapsed});s.entities.push(g);s.gate=g;return g.word})()`);
-      await wait('fixtureSpeech.length===1', 'automatic question narration with sound effects muted');
-      assert.equal((await evaluate('fixtureSpeech[0]')).text, expected);
+      // Natural gates may have spoken while waiting for the first coin. Verify
+      // one new narration for this gate, independent of machine/frame speed.
+      const expected = await evaluate(`(()=>{const count=fixtureSpeech.length,s=fixtureLiveState,g=s._pool.pop();Object.assign(g,fixtureEngine.createWordGate(s),{id:s._nextId++,active:true,bornAt:s.elapsed});s.entities.push(g);s.gate=g;return {word:g.word,count}})()`);
+      await wait(`fixtureSpeech.length===${expected.count + 1}`, 'automatic question narration with sound effects muted');
+      assert.equal((await evaluate('fixtureSpeech.at(-1)')).text, expected.word);
     }
     await evaluate(`document.querySelector('.llr-settings-button').click()`);
     await wait(`document.querySelector('.llr-settings').contains(document.activeElement)`, 'settings focus');
