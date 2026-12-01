@@ -1,0 +1,458 @@
+{
+  "checks": [
+    "Old unscoped XP/name/streak never appear in an unsigned session.",
+    "Actual Firebase local persistence retains A on a full reload.",
+    "External auth-null transition resets all visible account data and words.",
+    "Delayed logout from A cannot sign out/reset B; the second tab follows B.",
+    "Second-tab logout restores only genuine guest progress, words and freeze state."
+  ],
+  "snapshots": [
+    {
+      "label": "unsigned boot with old account cache",
+      "uid": "",
+      "projection": "guest",
+      "payload": {
+        "userXP": 0,
+        "xpEconomyVersion": 2,
+        "dailyStreak": 0,
+        "maxStreak": 0,
+        "lastActivityDate": "",
+        "activityMap": {},
+        "quizExposureHistory": [],
+        "theme": "lootlingua",
+        "oasisMode": "light",
+        "themeIntroSeen": [
+          "lootlingua"
+        ],
+        "displayName": "",
+        "addedGameWords": [],
+        "dailyLootState": {
+          "lastOpenAt": 0,
+          "streak": 0,
+          "totalOpens": 0,
+          "lastOpenDay": "",
+          "rewards": [],
+          "freezesEarned": 0,
+          "lockedXP": 0,
+          "lockStartedAt": 0,
+          "lockResolvedAt": 0,
+          "lockMasteredWordIds": [],
+          "lockHighAccuracyQuizIds": []
+        },
+        "titlesState": {
+          "unlocked": [],
+          "lastUnlockedAt": {}
+        },
+        "activeTitleId": "",
+        "dailyQuestDate": "2026-12-01",
+        "dailyQuestState": {
+          "claimed": {},
+          "flags": {}
+        },
+        "streakFreezes": 0,
+        "freezeSaves": 0,
+        "streakState": null,
+        "gameDictAdds": 0,
+        "perfectQuizzes": 0,
+        "extraChests": [],
+        "runnerCoins": 0,
+        "runnerBestDistance": 0,
+        "motivationRewards": {
+          "version": 1,
+          "masteredKeys": [],
+          "worlds": {},
+          "rewards": {}
+        }
+      },
+      "words": [],
+      "loginVisible": true,
+      "hero": "Noob"
+    },
+    {
+      "label": "A signed in",
+      "uid": "H9EtwSkkTm4RQpsnC0WlsiuKxj8D",
+      "projection": "user:H9EtwSkkTm4RQpsnC0WlsiuKxj8D",
+      "payload": {
+        "userXP": 4281,
+        "xpEconomyVersion": 2,
+        "dailyStreak": 1,
+        "maxStreak": 25,
+        "lastActivityDate": "2026-12-01",
+        "activityMap": {},
+        "quizExposureHistory": [],
+        "theme": "lootlingua",
+        "oasisMode": "light",
+        "themeIntroSeen": [],
+        "displayName": "Account A",
+        "addedGameWords": [],
+        "dailyLootState": {
+          "lastOpenAt": 0,
+          "streak": 0,
+          "totalOpens": 0,
+          "lastOpenDay": "",
+          "rewards": [],
+          "freezesEarned": 0,
+          "lockedXP": 0,
+          "lockStartedAt": 0,
+          "lockResolvedAt": 0,
+          "lockMasteredWordIds": [],
+          "lockHighAccuracyQuizIds": []
+        },
+        "titlesState": {
+          "unlocked": [],
+          "lastUnlockedAt": {}
+        },
+        "activeTitleId": "",
+        "dailyQuestDate": "2026-12-01",
+        "dailyQuestState": {
+          "claimed": {},
+          "flags": {}
+        },
+        "streakFreezes": 3,
+        "freezeSaves": 0,
+        "streakState": {
+          "timeZone": "Asia/Amman",
+          "settledThrough": "2026-12-01"
+        },
+        "gameDictAdds": 0,
+        "perfectQuizzes": 0,
+        "extraChests": [],
+        "runnerCoins": 0,
+        "runnerBestDistance": 0,
+        "motivationRewards": {
+          "version": 1,
+          "masteredKeys": [],
+          "worlds": {},
+          "rewards": {}
+        }
+      },
+      "words": [
+        "journey"
+      ],
+      "loginVisible": false,
+      "hero": "Wordsmith"
+    },
+    {
+      "label": "A survives full reload",
+      "uid": "H9EtwSkkTm4RQpsnC0WlsiuKxj8D",
+      "projection": "user:H9EtwSkkTm4RQpsnC0WlsiuKxj8D",
+      "payload": {
+        "userXP": 4281,
+        "xpEconomyVersion": 2,
+        "dailyStreak": 1,
+        "maxStreak": 25,
+        "lastActivityDate": "2026-12-01",
+        "activityMap": {},
+        "quizExposureHistory": [],
+        "theme": "lootlingua",
+        "oasisMode": "light",
+        "themeIntroSeen": [],
+        "displayName": "Account A",
+        "addedGameWords": [],
+        "dailyLootState": {
+          "lastOpenAt": 0,
+          "streak": 0,
+          "totalOpens": 0,
+          "lastOpenDay": "",
+          "rewards": [],
+          "freezesEarned": 0,
+          "lockedXP": 0,
+          "lockStartedAt": 0,
+          "lockResolvedAt": 0,
+          "lockMasteredWordIds": [],
+          "lockHighAccuracyQuizIds": []
+        },
+        "titlesState": {
+          "unlocked": [],
+          "lastUnlockedAt": {}
+        },
+        "activeTitleId": "",
+        "dailyQuestDate": "2026-12-01",
+        "dailyQuestState": {
+          "claimed": {},
+          "flags": {}
+        },
+        "streakFreezes": 3,
+        "freezeSaves": 0,
+        "streakState": {
+          "timeZone": "Asia/Amman",
+          "settledThrough": "2026-12-01"
+        },
+        "gameDictAdds": 0,
+        "perfectQuizzes": 0,
+        "extraChests": [],
+        "runnerCoins": 0,
+        "runnerBestDistance": 0,
+        "motivationRewards": {
+          "version": 1,
+          "masteredKeys": [],
+          "worlds": {},
+          "rewards": {}
+        }
+      },
+      "words": [
+        "journey"
+      ],
+      "loginVisible": false,
+      "hero": "Wordsmith"
+    },
+    {
+      "label": "external SDK sign-out",
+      "uid": "",
+      "projection": "guest",
+      "payload": {
+        "userXP": 0,
+        "xpEconomyVersion": 2,
+        "dailyStreak": 0,
+        "maxStreak": 0,
+        "lastActivityDate": "",
+        "activityMap": {},
+        "quizExposureHistory": [],
+        "theme": "lootlingua",
+        "oasisMode": "light",
+        "themeIntroSeen": [
+          "lootlingua"
+        ],
+        "displayName": "",
+        "addedGameWords": [],
+        "dailyLootState": {
+          "lastOpenAt": 0,
+          "streak": 0,
+          "totalOpens": 0,
+          "lastOpenDay": "",
+          "rewards": [],
+          "freezesEarned": 0,
+          "lockedXP": 0,
+          "lockStartedAt": 0,
+          "lockResolvedAt": 0,
+          "lockMasteredWordIds": [],
+          "lockHighAccuracyQuizIds": []
+        },
+        "titlesState": {
+          "unlocked": [],
+          "lastUnlockedAt": {}
+        },
+        "activeTitleId": "",
+        "dailyQuestDate": "2026-12-01",
+        "dailyQuestState": {
+          "claimed": {},
+          "flags": {}
+        },
+        "streakFreezes": 0,
+        "freezeSaves": 0,
+        "streakState": null,
+        "gameDictAdds": 0,
+        "perfectQuizzes": 0,
+        "extraChests": [],
+        "runnerCoins": 0,
+        "runnerBestDistance": 0,
+        "motivationRewards": {
+          "version": 1,
+          "masteredKeys": [],
+          "worlds": {},
+          "rewards": {}
+        }
+      },
+      "words": [],
+      "loginVisible": true,
+      "hero": "Noob"
+    },
+    {
+      "label": "B survives delayed logout requested by A",
+      "uid": "AyJiivqecgJddTluzTkI0Mfp0voV",
+      "projection": "user:AyJiivqecgJddTluzTkI0Mfp0voV",
+      "payload": {
+        "userXP": 12,
+        "xpEconomyVersion": 2,
+        "dailyStreak": 1,
+        "maxStreak": 1,
+        "lastActivityDate": "2026-12-01",
+        "activityMap": {},
+        "quizExposureHistory": [],
+        "theme": "lootlingua",
+        "oasisMode": "light",
+        "themeIntroSeen": [],
+        "displayName": "Account B",
+        "addedGameWords": [],
+        "dailyLootState": {
+          "lastOpenAt": 0,
+          "streak": 0,
+          "totalOpens": 0,
+          "lastOpenDay": "",
+          "rewards": [],
+          "freezesEarned": 0,
+          "lockedXP": 0,
+          "lockStartedAt": 0,
+          "lockResolvedAt": 0,
+          "lockMasteredWordIds": [],
+          "lockHighAccuracyQuizIds": []
+        },
+        "titlesState": {
+          "unlocked": [],
+          "lastUnlockedAt": {}
+        },
+        "activeTitleId": "",
+        "dailyQuestDate": "2026-12-01",
+        "dailyQuestState": {
+          "claimed": {},
+          "flags": {}
+        },
+        "streakFreezes": 3,
+        "freezeSaves": 0,
+        "streakState": {
+          "timeZone": "Asia/Amman",
+          "settledThrough": "2026-12-01"
+        },
+        "gameDictAdds": 0,
+        "perfectQuizzes": 0,
+        "extraChests": [],
+        "runnerCoins": 0,
+        "runnerBestDistance": 0,
+        "motivationRewards": {
+          "version": 1,
+          "masteredKeys": [],
+          "worlds": {},
+          "rewards": {}
+        }
+      },
+      "words": [
+        "river"
+      ],
+      "loginVisible": false,
+      "hero": "Noob"
+    },
+    {
+      "label": "guest restored after second-tab logout",
+      "uid": "",
+      "projection": "guest",
+      "payload": {
+        "userXP": 31,
+        "xpEconomyVersion": 2,
+        "dailyStreak": 2,
+        "maxStreak": 3,
+        "lastActivityDate": "2026-11-30",
+        "activityMap": {},
+        "quizExposureHistory": [],
+        "theme": "lootlingua",
+        "oasisMode": "light",
+        "themeIntroSeen": [
+          "lootlingua"
+        ],
+        "displayName": "Guest Local",
+        "addedGameWords": [],
+        "dailyLootState": {
+          "lastOpenAt": 0,
+          "streak": 0,
+          "totalOpens": 0,
+          "lastOpenDay": "",
+          "rewards": [],
+          "freezesEarned": 0,
+          "lockedXP": 0,
+          "lockStartedAt": 0,
+          "lockResolvedAt": 0,
+          "lockMasteredWordIds": [],
+          "lockHighAccuracyQuizIds": []
+        },
+        "titlesState": {
+          "unlocked": [],
+          "lastUnlockedAt": {}
+        },
+        "activeTitleId": "",
+        "dailyQuestDate": "2026-12-01",
+        "dailyQuestState": {
+          "claimed": {},
+          "flags": {}
+        },
+        "streakFreezes": 2,
+        "freezeSaves": 0,
+        "streakState": {
+          "timeZone": "Asia/Amman",
+          "settledThrough": "2026-11-30"
+        },
+        "gameDictAdds": 0,
+        "perfectQuizzes": 0,
+        "extraChests": [],
+        "runnerCoins": 0,
+        "runnerBestDistance": 0,
+        "motivationRewards": {
+          "version": 1,
+          "masteredKeys": [],
+          "worlds": {},
+          "rewards": {}
+        }
+      },
+      "words": [
+        "guest"
+      ],
+      "loginVisible": true,
+      "hero": "Wanderer"
+    },
+    {
+      "label": "guest survives reload",
+      "uid": "",
+      "projection": "guest",
+      "payload": {
+        "userXP": 31,
+        "xpEconomyVersion": 2,
+        "dailyStreak": 2,
+        "maxStreak": 3,
+        "lastActivityDate": "2026-11-30",
+        "activityMap": {},
+        "quizExposureHistory": [],
+        "theme": "lootlingua",
+        "oasisMode": "light",
+        "themeIntroSeen": [
+          "lootlingua"
+        ],
+        "displayName": "Guest Local",
+        "addedGameWords": [],
+        "dailyLootState": {
+          "lastOpenAt": 0,
+          "streak": 0,
+          "totalOpens": 0,
+          "lastOpenDay": "",
+          "rewards": [],
+          "freezesEarned": 0,
+          "lockedXP": 0,
+          "lockStartedAt": 0,
+          "lockResolvedAt": 0,
+          "lockMasteredWordIds": [],
+          "lockHighAccuracyQuizIds": []
+        },
+        "titlesState": {
+          "unlocked": [],
+          "lastUnlockedAt": {}
+        },
+        "activeTitleId": "",
+        "dailyQuestDate": "2026-12-01",
+        "dailyQuestState": {
+          "claimed": {},
+          "flags": {}
+        },
+        "streakFreezes": 2,
+        "freezeSaves": 0,
+        "streakState": {
+          "timeZone": "Asia/Amman",
+          "settledThrough": "2026-11-30"
+        },
+        "gameDictAdds": 0,
+        "perfectQuizzes": 0,
+        "extraChests": [],
+        "runnerCoins": 0,
+        "runnerBestDistance": 0,
+        "motivationRewards": {
+          "version": 1,
+          "masteredKeys": [],
+          "worlds": {},
+          "rewards": {}
+        }
+      },
+      "words": [
+        "guest"
+      ],
+      "loginVisible": true,
+      "hero": "Wanderer"
+    }
+  ],
+  "errors": []
+}

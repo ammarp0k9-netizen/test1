@@ -13,7 +13,8 @@
     getDoc, setDoc, getDocs, getDocFromServer, getDocsFromServer, runTransaction, writeBatch,
     limit, startAfter, documentId, where, getCountFromServer
   } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-  import { publicLandingPath, runLogoutSequence } from './logout-flow.js?v=20261106-session-1';
+  import { publicLandingPath, runLogoutSequence } from './logout-flow.js?v=auth-owner-1';
+  import './profile-session.mjs?v=auth-owner-1';
   import { mountAppAuth } from './app-auth-ui.js?v=saved-guest-1';
   import { createGuestJourneyAuth, isPermanentAccount } from './guest-journey-auth.js?v=saved-guest-1';
   import { firebaseDemoConfig, firebaseEmulatorSelected } from './firebase-emulator-mode.js';
@@ -126,6 +127,7 @@
     if (registered && user.displayName) window.setLootlinguaDisplayName?.(user.displayName);
   }
   onIdTokenChanged(auth, (user) => {
+    if ((user?.uid || '') !== (auth.currentUser?.uid || '')) return;
     const uid = user?.uid || '';
     const anonymous = user?.isAnonymous === true;
     if (observedUid === uid) {
@@ -147,6 +149,7 @@
     window.__lootlinguaInitialDataReady = false;
     window._profileLoaded = false;
     window.closeRouteOverlays?.();
+    window.LootLinguaProfileSession.activate(user);
     window.dispatchEvent(new CustomEvent('lootlingua:auth-state', { detail: { user: user || null } }));
     // Notify Smart Loading Overlay that auth state is resolved
     if (window.SmartLoadingOverlay && window.SmartLoadingOverlay.onAuthResolved) {
@@ -275,7 +278,14 @@
   });
 
   window.confirmLogout = async function() {
-    if (window.__lootlinguaLogoutPending || auth.currentUser?.isAnonymous === true) return;
+    if (window.__lootlinguaLogoutPending || !isPermanentAccount(auth.currentUser) ||
+        !window.__lootlinguaAuthResolved || window.__lootlinguaAuthUser?.uid !== auth.currentUser.uid) return;
+    const ownerUid = auth.currentUser.uid;
+    const ownerGeneration = Number(window.__lootlinguaAuthGeneration) || 0;
+    const isCurrent = () => auth.currentUser?.uid === ownerUid &&
+      (Number(window.__lootlinguaAuthGeneration) || 0) === ownerGeneration;
+    const canCleanup = () => !auth.currentUser && !window.__lootlinguaAuthUser &&
+      (Number(window.__lootlinguaAuthGeneration) || 0) === ownerGeneration + 1;
     window.__lootlinguaLogoutPending = true;
     const logoutButtons = [...document.querySelectorAll('#logoutModal button')];
     const confirmButton = document.querySelector('#logoutModal .btn-confirm');
@@ -289,7 +299,7 @@
         return;
       }
       authStateHandler = (event) => {
-        if (event.detail?.user) return;
+        if (event.detail?.user?.uid === ownerUid && isCurrent()) return;
         window.removeEventListener('lootlingua:auth-state', authStateHandler);
         authStateHandler = null;
         // The main Auth callback continues synchronously after dispatching this
@@ -302,7 +312,9 @@
 
     try {
       await runLogoutSequence({
+        isCurrent, canCleanup,
         savePendingProfile: async () => {
+          if (!isCurrent()) return;
           if (typeof window._saveProfileToCloudNow !== 'function') return;
           try { await window._saveProfileToCloudNow(); } catch (e) { console.warn('save-before-logout:', e); }
         },
@@ -313,7 +325,9 @@
         purgeGuestIsolationState: () => {
           if (!window.hasPreservedLegacyGuestProfile?.()) window.purgeStaleGuestLocalData?.();
         },
-        resetProfileState: () => window.resetLootlinguaProfileState?.({ clearDisplayName: true, resetTheme: true }),
+        resetProfileState: () => window.LootLinguaProfileSession
+          ? window.LootLinguaProfileSession.activate(null)
+          : window.resetLootlinguaProfileState?.({ clearDisplayName: true, resetTheme: true }),
         closeLogoutUi: () => hideModal('logoutModal'),
         afterCleanup: () => Promise.resolve(),
         navigateToLanding: () => location.assign(publicLandingPath(location)),
@@ -324,6 +338,8 @@
       console.error(error?.code || 'auth/logout-error', error?.message || error);
       window.showToast?.('تعذر تسجيل الخروج الآن. جرّب مرة أخرى.', 'danger', 4200, { critical: true });
     } finally {
+      if (authStateHandler) window.removeEventListener('lootlingua:auth-state', authStateHandler);
+      suppressNextGuestLoad = false;
       window.__lootlinguaLogoutPending = false;
       logoutButtons.forEach(button => { button.disabled = false; });
       if (confirmButton) { confirmButton.textContent = originalLabel; confirmButton.removeAttribute('aria-busy'); }

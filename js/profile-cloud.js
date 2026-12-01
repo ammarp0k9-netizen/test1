@@ -6,6 +6,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { GUIDE_TOUR, guideStorageKey } from './guide-coverage.mjs?v=identity-1';
 import { applyProfileIntent, profileOperationId, profileStorageIntents, mergeOnboardingProgress } from './profile-sync-policy.mjs?v=identity-1';
 import { needsStreakSettlement, streakCalendar, streakTimeZone } from './daily-streak.mjs?v=streak-days-1';
+import './profile-session.mjs?v=auth-owner-1';
 
 // استخدم التطبيق الموجود فقط بدون إعادة تعريف إذا كان معرف مسبقًا
 let profileApp  = getApps()[0];
@@ -653,6 +654,7 @@ window.addEventListener?.('storage', (event) => {
 
 function captureProfileOwner(user = profileAuth.currentUser) {
   if (!user?.uid || profileAuth.currentUser?.uid !== user.uid) return null;
+  if (window.LootLinguaProfileSession && !window.LootLinguaProfileSession.isCurrent(user.uid)) return null;
   return {
     uid: user.uid,
     generation: Number(window.__lootlinguaAuthGeneration) || 0,
@@ -1015,6 +1017,7 @@ window.commitPendingGuestProfileMigration = async function(user) {
 
 // ── شوف إذا المستخدم مسجل دخول وحمّل الـ profile ──
 onAuthStateChanged(profileAuth, (user) => {
+  if ((user?.uid || '') !== (profileAuth.currentUser?.uid || '')) return;
   _profileAuthEpoch++;
   clearTimeout(_saveProfileDebounce);
   _saveProfileDebounce = null;
@@ -1026,6 +1029,8 @@ onAuthStateChanged(profileAuth, (user) => {
   _profileRetryTimer = null;
   window.__applyingCloudProfile = false;
   window._profileLoaded = false;
+  if (window.LootLinguaProfileSession) window.LootLinguaProfileSession.activate(user);
+  else if (!user) window.resetLootlinguaProfileState?.({ clearDisplayName: true, resetTheme: true });
   const authOwner = captureProfileOwner(user);
   if (user && window.loadProfileFromCloud) {
     Promise.resolve().then(() => {

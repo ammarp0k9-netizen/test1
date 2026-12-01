@@ -51,7 +51,8 @@ test('the only raster image inside the Landing is the real LootLingua logo', () 
 test('Landing and app mount the same Auth controller through separate UI adapters', () => {
   assert.match(landingJs, /createAuthSurface/);
   assert.match(cloud, /mountAppAuth/);
-  assert.match(cloud, /signIn: guestAuth\.login/);
+  assert.match(cloud, /signIn: savedGuest\.signIn/);
+  assert.match(read('js/saved-guest-flow.js'), /: guestAuth\.login\(email, password\)/);
   assert.match(cloud, /createAccount: guestAuth\.register/);
   assert.match(guestAuth, /signInWithEmailAndPassword\(auth, email, password\)/);
   assert.match(guestAuth, /createUserWithEmailAndPassword\(auth, email, password\)/);

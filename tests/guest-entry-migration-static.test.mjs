@@ -285,7 +285,7 @@ test('profile persistence exposes the exact failed write and verifies migration 
 test('the real full profile payload retains the current theme and learning-state fields used by migration', () => {
   const payloadBlock = between(
     migrationSource,
-    'window.getLootlinguaProfilePayload = function()',
+    'window.getLootlinguaProfilePayload = function(',
     'function clearDailyQuestStorage()'
   );
   const buildPayload = new Function(

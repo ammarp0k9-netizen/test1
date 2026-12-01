@@ -42,6 +42,7 @@ test('A to logout and A to B to A invalidate a prior read even when the UID retu
     const h = createProfileHarness({ manualReads: true });
     const old = h.root.loadProfileFromCloud({ uid: 'A' });
     h.notifyAuth(null);
+    const resetsAfterLogout = h.resets.length;
     if (returnToA) {
       h.setIdentity({ uid: 'B' });
       h.setIdentity({ uid: 'A' });
@@ -49,7 +50,7 @@ test('A to logout and A to B to A invalidate a prior read even when the UID retu
     h.resolveRead(0, { userXP: 900 });
     assert.equal((await old).loaded, false);
     assert.equal(h.events.length, 0);
-    assert.equal(h.resets.length, 0);
+    assert.equal(h.resets.length, resetsAfterLogout, 'the old response cannot reset the new projection');
     assert.equal(h.root._profileLoaded, false);
     assert.equal(h.root.__applyingCloudProfile, false);
   }

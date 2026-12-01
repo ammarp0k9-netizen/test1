@@ -7,6 +7,9 @@ export function publicLandingPath(locationLike = {}) {
 }
 
 export async function runLogoutSequence(operations = {}) {
+  const isCurrent = () => operations.isCurrent?.() !== false;
+  const canCleanup = () => operations.canCleanup?.() !== false;
+  if (!isCurrent()) return false;
   // The durable, account-scoped outbox survives sign-out. An unavailable
   // network must not hold the authentication action hostage indefinitely.
   let timer;
@@ -16,16 +19,15 @@ export async function runLogoutSequence(operations = {}) {
       new Promise(resolve => { timer = setTimeout(resolve, operations.saveTimeoutMs ?? 2000); }),
     ]);
   } finally { clearTimeout(timer); }
+  if (!isCurrent()) return false;
   operations.prepareLogout?.();
   const accountCleanup = operations.waitForAccountCleanup?.() || Promise.resolve();
-
+  if (!isCurrent()) return false;
   await operations.signOut?.();
   await accountCleanup;
-
-  await operations.clearAccountState?.();
-  await operations.purgeGuestIsolationState?.();
-  await operations.resetProfileState?.();
-  await operations.closeLogoutUi?.();
-  await operations.afterCleanup?.();
-  await operations.navigateToLanding?.();
+  for (const step of ['clearAccountState', 'purgeGuestIsolationState', 'resetProfileState', 'closeLogoutUi', 'afterCleanup', 'navigateToLanding']) {
+    if (!canCleanup()) return false;
+    await operations[step]?.();
+  }
+  return true;
 }

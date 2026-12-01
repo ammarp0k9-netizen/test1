@@ -1922,7 +1922,7 @@ function requestProfilePreferencesSave(patch) {
 }
 
 // بيانات الملف الشخصي للسحابة (وحدات ES تتصل بهذا بدل `let` من السكربت العادي)
-window.getLootlinguaProfilePayload = function() {
+window.getLootlinguaProfilePayload = function(ownerUid = window.auth?.currentUser?.uid || 'guest') {
   const dailyQuestDate = todayStr();
   return {
     userXP,
@@ -1931,12 +1931,12 @@ window.getLootlinguaProfilePayload = function() {
     maxStreak:        loadInt('lootlinguaMaxStreak', dailyStreak),
     lastActivityDate: lastActivity,
     activityMap:      loadJSON('activityMap', {}),
-    quizExposureHistory: typeof readQuizExposureHistory === 'function' ? readQuizExposureHistory() : [],
+    quizExposureHistory: typeof readQuizExposureHistory === 'function' ? readQuizExposureHistory(ownerUid) : [],
     theme:            document.documentElement.getAttribute('data-theme') || localStorage.getItem('theme') || 'lootlingua',
     oasisMode:        document.documentElement.getAttribute('data-oasis-mode') || 'light',
     themeIntroSeen:   getThemeIntroSeenList(),
     displayName:      localStorage.getItem('lootlinguaDisplayName') || '',
-    ...(window.LootLinguaIdentity?.payload() || {}),
+    ...(window.LootLinguaIdentity?.payload(ownerUid) || {}),
     addedGameWords:   loadJSON('addedGameWords', []),
     dailyLootState:   typeof getLootState === 'function' ? getLootState() : loadJSON('lootlinguaDailyLootState', {}),
     titlesState:      typeof getTitleState === 'function' ? getTitleState() : loadJSON('lootlinguaTitlesState', {}),
@@ -2264,13 +2264,15 @@ window.preserveLegacyGuestProfile = function() {
 
 function getGuestProgressSnapshot() {
   const retained = loadJSON(LEGACY_GUEST_PROFILE_KEY, null);
-  if (retained) return retained;
+  const isolated = window.LootLinguaProfileSession;
+  const guestProjection = isolated?.canReadGuestProjection();
+  if (retained && guestProjection !== true) return retained;
   // Legacy profile keys (XP, streak, titles...) are unscoped. They are safe to
   // treat as guest-owned only when a signed-out write marked that namespace as
   // dirty. Account hydration also uses these keys and is not guest evidence.
   const bots = window.LootLinguaBots?.guestProgress?.();
-  const owned = typeof hasDirtyGuestData === 'function' && hasDirtyGuestData();
-  const profile = owned && window.getLootlinguaProfilePayload ? { ...window.getLootlinguaProfilePayload() } : {};
+  const owned = isolated ? guestProjection : typeof hasDirtyGuestData === 'function' && hasDirtyGuestData();
+  const profile = { ...(retained || {}), ...(owned && window.getLootlinguaProfilePayload ? window.getLootlinguaProfilePayload('guest') : {}) };
   Object.assign(profile, window.LootLinguaIdentity?.payload('guest') || {});
   const runner = window.LootLinguaGateRunner?.guestShopProfile?.();
   if (runner) Object.assign(profile, runner);
