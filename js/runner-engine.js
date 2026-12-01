@@ -50,7 +50,8 @@
       entities: [], gate: null, feedback: null, events: [],
       _random: rng, _gateLanes: [], _lastGateLane: -1, _queuedAction: null, _formationBag: [], _tunnelLengths: [],
       _promptDeck: [], _lastPrompt: '', _playedPromptCycle: false, _orderedPrompts: options.orderedPrompts === true,
-      jumpOrigin: 0,
+      jumpOrigin: 0, fallOrigin: 0,
+      chestsEnabled: false, chestSeed: 0, chestCount: 0, _nextChestDistance: 700, _chestRow: -1,
       _pool: Array.from({ length: MAX_ENTITIES }, () => ({})), _nextId: 1,
       _nextRowAt: 400, _nextGateAt: 30000 + Math.floor(clamp(Number(rng()) || 0, 0, 1) * 12000), _row: 0, _escapeLane: 1, _safeUntil: 0,
       _canGate: new Set(normalized.map(item => item.meaning)).size >= LANES,
@@ -108,6 +109,7 @@
   function startAction(state, action, duration) {
     if (!usable(state) || gateEntryLocked(state) || state.impact && state.elapsed < state.impact.freezeUntil) return false;
     const current = getAction(state);
+    if (current === 'fall') return false;
     // Jump cancels a crouch; airborne input never resets the jump arc.
     if (current !== 'run' && !(current === 'slide' && action === 'jump')) {
       if (state.actionUntil - state.elapsed > INPUT_BUFFER_MS || state._queuedAction) return false;
@@ -118,12 +120,27 @@
       state._queuedAction = action; return true;
     }
     state._queuedAction = null;
+    state.slideFromFall = false;
     state.jumpOrigin = action === 'jump' ? getPose(state).floor : 0;
     state.action = action; state.actionStartedAt = state.elapsed; state.actionUntil = state.elapsed + duration;
     return true;
   }
   function jump(state) { return startAction(state, 'jump', JUMP_MS); }
-  function slide(state) { return startAction(state, 'slide', SLIDE_MS); }
+  function slide(state) {
+    if (!usable(state) || gateEntryLocked(state) || state.impact && state.elapsed < state.impact.freezeUntil) return false;
+    if (getAction(state) === 'fall') return false;
+    if (getAction(state) !== 'jump') return startAction(state, 'slide', SLIDE_MS);
+    const pose = getPose(state);
+    state.fallOrigin = pose.feet;
+    state.action = 'fall'; state.actionStartedAt = state.elapsed;
+    state.actionUntil = state.elapsed + clamp(90 + Math.sqrt(pose.lift) * 110, 90, 220);
+    state._queuedAction = null;
+    return true;
+  }
+  function configureChests(state, enabled, seed = 0) {
+    state.chestsEnabled = enabled === true;
+    state.chestSeed = (Number(seed) || 0) >>> 0;
+  }
   function vehicleSurface(entity, z = entity.z) {
     const position = -z, length = Number(entity.length) || 20;
     if (position < 0 || position > length + VEHICLE_EXIT) return 0;
@@ -183,7 +200,7 @@
   }
   // Shared by collision and drawing: heights are measured in standing bodies.
   function getPose(state, at = state.elapsed) {
-    const action = getAction(state, at);
+    const action = state.action === 'fall' && at >= state.actionUntil ? 'slide' : getAction(state, at);
     const fraction = clamp((at - state.actionStartedAt) / Math.max(1, state.actionUntil - state.actionStartedAt), 0, 1);
     let floor = 0;
     for (const entity of state.entities) {
@@ -193,8 +210,10 @@
     }
     const lift = action === 'jump' ? Math.sin(fraction * Math.PI) * 1.12 : 0;
     const takeoff = Number(state.jumpOrigin) || 0;
-    const feet = action === 'jump' ? Math.max(floor, takeoff + (floor - takeoff) * fraction + lift) : floor;
-    return { action, feet, top: feet + (action === 'slide' ? .43 : 1), floor, lift: Math.max(0, feet - floor), fraction };
+    const feet = action === 'jump' ? Math.max(floor, takeoff + (floor - takeoff) * fraction + lift)
+      : action === 'fall' ? Math.max(floor, state.fallOrigin + (floor - state.fallOrigin) * fraction * fraction) : floor;
+    const body = action === 'slide' ? .43 : action === 'fall' ? 1 - .57 * fraction : 1;
+    return { action, feet, top: feet + body, floor, lift: Math.max(0, feet - floor), fraction, fromFall: state.slideFromFall === true };
   }
   function allocate(state, data) {
     const entity = state._pool.pop();
@@ -379,6 +398,20 @@
     if (!draining) state._escapeLane = escape;
     if (!seeded) state._nextRowAt = state.elapsed + Math.max(MIN_ROW_MS, 1150 - difficulty * 370) + random(state) * 160;
   }
+  function maybeChest(state) {
+    if (!state.chestsEnabled || state.chestCount >= 2 || state.distance < state._nextChestDistance || state.gate || state.mapTunnel || state._pool.length < 8 || state._chestRow === state._row) return;
+    state._chestRow = state._row;
+    // A separate deterministic stream never consumes obstacle/question RNG.
+    const hash = (Math.imul(state.chestSeed ^ state._row, 1664525) + 1013904223) >>> 0;
+    const lane = hash % LANES, z = SPAWN_Z + 4;
+    for (const item of state.entities) {
+      if (item.lane !== lane || item.kind !== 'obstacle') continue;
+      if (z >= item.z - 8 && z <= item.z + (item.length || 0) + 8) return;
+    }
+    const roll = (hash >>> 8) / 16777216;
+    const chest = allocate(state, { kind: 'chest', chestKind: roll < .72 ? 'bronze' : roll < .97 ? 'silver' : 'gold', lane, z, height: 0, pickupIndex: state.chestCount });
+    if (chest) { state.chestCount++; state._nextChestDistance = state.distance + 1300 + hash % 450; }
+  }
   function damage(state, at, cause, obstacle) {
     if ((!obstacle?.gateBarrier && at < state.invulnerableUntil) || state.over) return false;
     state.hearts = Math.max(0, state.hearts - 1);
@@ -408,6 +441,12 @@
       state.feedback = { correct, correctMeaning: entity.correctMeaning, chosenLane: state.lane, until: state.elapsed + 1200 };
       state._safeUntil = state.elapsed + 1200;
       emit(state, { type: 'gate', correct, word: entity.word, correctMeaning: entity.correctMeaning, chosenLane: state.lane });
+    } else if (entity.lane === state.lane && entity.kind === 'chest') {
+      const pose = getPose(state, at);
+      if (pose.feet <= .5 && pose.top >= .18) {
+        entity.collected = true;
+        emit(state, { type: 'chest', id: entity.id, kind: entity.chestKind, pickupIndex: entity.pickupIndex, distance: Math.floor(state.distance) });
+      }
     } else if (entity.lane === state.lane && entity.kind === 'coin') {
       const pose = getPose(state, at), height = entity.height ?? .44;
       const reachable = !entity.requires || entity.requires === 'jump' && pose.feet >= .37 || entity.requires === 'slide' && pose.top <= .6;
@@ -492,15 +531,21 @@
       const entity = state.entities[index], span = (entity.length || 0) + (entity.obstacleType === 'train' ? VEHICLE_EXIT : 0);
       if (entity.z + span < NEAR - 1) retire(state, index);
     }
+    if (state.action === 'fall' && state.elapsed >= state.actionUntil) {
+      state.action = 'slide'; state.actionStartedAt = state.actionUntil; state.actionUntil += SLIDE_MS;
+      state.slideFromFall = true;
+      state.fallOrigin = state.jumpOrigin = 0;
+    }
     if (getAction(state) === 'run') { state.action = 'run'; state.jumpOrigin = 0; }
     if (state._queuedAction && getAction(state) === 'run' && state.elapsed >= state.actionUntil + ACTION_RECOVERY_MS) {
       const action = state._queuedAction;
       startAction(state, action, action === 'jump' ? JUMP_MS : SLIDE_MS);
     }
     if (!state.over) spawnRow(state);
+    if (!state.over) maybeChest(state);
     return state;
   }
-  root.LootLinguaRunnerEngine = Object.freeze({ createState, configureMaps, update, move, jump, slide, getAction, getPose, vehicleSurface, normalizeWords, createWordGate,
+  root.LootLinguaRunnerEngine = Object.freeze({ createState, configureMaps, configureChests, update, move, jump, slide, getAction, getPose, vehicleSurface, normalizeWords, createWordGate,
     constants: Object.freeze({ LANES, MAX_HEARTS, MAX_ENTITIES, MAX_EVENTS, FAR, NEAR, VEHICLE_HEIGHT, VEHICLE_RAMP, VEHICLE_EXIT, TUNNEL_LENGTH, LONG_TUNNEL_MIN, MIN_ROW_MS, SPAWN_Z, GATE_BLOCKER_OFFSET, BASE_SPEED, MAX_SPEED, JUMP_MS, SLIDE_MS, INVULNERABLE_MS, MAP_INTERVAL_MIN, MAP_INTERVAL_MAX, MAP_SWITCH_DEPTH, TUNNEL_GAP_MS }),
   });
 })(window);

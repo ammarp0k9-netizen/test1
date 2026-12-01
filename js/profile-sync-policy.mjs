@@ -48,6 +48,9 @@ export const TREASURE_TYPES = Object.freeze({
   training: Object.freeze({ label: 'تدريب', minutes: 20, minXP: 7, maxXP: 11, freezeChance: .08 }),
   mastery: Object.freeze({ label: 'إتقان', minutes: 60, minXP: 13, maxXP: 20, freezeChance: .12 }),
   station: Object.freeze({ label: 'محطة', minutes: 180, minXP: 22, maxXP: 30, freezeChance: .18 }),
+  bronze: Object.freeze({ label: 'برونزي', tone: '#b97744', minutes: 30, minXP: 0, maxXP: 1, minCoins: 18, maxCoins: 28, freezeChance: .005 }),
+  silver: Object.freeze({ label: 'فضي', tone: '#9eb7c9', minutes: 240, minXP: 1, maxXP: 2, minCoins: 38, maxCoins: 58, freezeChance: .01 }),
+  gold: Object.freeze({ label: 'ذهبي', tone: '#e9bf62', minutes: 1440, minXP: 2, maxXP: 4, minCoins: 80, maxCoins: 110, freezeChance: .025 }),
 });
 
 export function treasureChests(profile) {
@@ -78,15 +81,19 @@ function treasureCommand(profile, intent, context, effects) {
     const chest = chests.find(item => item.id === intent.chestId);
     if (!chest || context.consumedExtraIds?.has(chest.id)) return 'extra-chest-unavailable';
     if (chest.readyAt > now) return 'extra-chest-waiting';
-    const policy = TREASURE_TYPES[chest.kind];
+    const policy = TREASURE_TYPES[chest.runnerKind || chest.kind];
+    if (!policy) return 'invalid-chest';
     if (!Number.isInteger(chest.xp) || chest.xp < policy.minXP || chest.xp > policy.maxXP ||
         ![0, 1].includes(chest.freezes)) return 'invalid-chest';
+    const coins = Number(chest.coins) || 0;
+    if (policy.minCoins && (!Number.isSafeInteger(coins) || coins < policy.minCoins || coins > policy.maxCoins)) return 'invalid-chest';
     if (chest.freezes) updateStreak(profile, { ...intent, streakAt: intent.streakAt || now }, effects, false);
     profile.userXP = number(profile.userXP) + chest.xp;
     profile.streakFreezes = number(profile.streakFreezes) + chest.freezes;
+    if (coins) profile.runnerCoins = number(profile.runnerCoins) + coins;
     profile.extraChests = stored.filter(item => item.id !== chest.id);
     effects.consumedExtraId = chest.id;
-    effects.reward = { xp: chest.xp, freezes: chest.freezes };
+    effects.reward = { xp: chest.xp, freezes: chest.freezes, ...(coins ? { coins } : {}) };
     return '';
   }
   if (chests.length >= TREASURE_CAPACITY) return 'treasure-full';
@@ -98,7 +105,18 @@ function treasureCommand(profile, intent, context, effects) {
     return '';
   }
   let kind, id;
-  if (type === 'treasure-training') {
+  if (type === 'treasure-runner') {
+    if (!Number.isFinite(calendarTime(intent.day)) || !['bronze','silver','gold'].includes(intent.kind) ||
+        typeof intent.runId !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(intent.runId) ||
+        ![0,1].includes(intent.pickupIndex) || !Number.isSafeInteger(intent.distance) || intent.distance < 650) return 'runner-chest-invalid';
+    id = `runner:${intent.runId}:${intent.pickupIndex}`;
+    const finds = state.runnerFinds || {};
+    if (finds.day > intent.day || finds.events?.includes(id)) return 'runner-chest-already-earned';
+    const events = finds.day === intent.day ? finds.events || [] : [];
+    if (events.length >= 2) return 'runner-chest-daily-limit';
+    kind = intent.kind;
+    state.runnerFinds = { day: intent.day, events: [...events, id] };
+  } else if (type === 'treasure-training') {
     if (!Number.isFinite(calendarTime(intent.day))) return 'invalid-chest';
     if (!['runner', 'bots'].includes(intent.game) || !Number.isSafeInteger(intent.score) ||
         intent.score < (intent.game === 'runner' ? 3 : 1)) return 'training-not-qualified';
@@ -118,9 +136,14 @@ function treasureCommand(profile, intent, context, effects) {
   if (![intent.xpRoll, intent.freezeRoll].every(roll => Number.isFinite(roll) && roll >= 0 && roll < 1)) return 'invalid-chest';
   const policy = TREASURE_TYPES[kind];
   profile.extraChests = [...stored, {
-    id, kind, slot: treasureSlots(profile).indexOf(null), readyAt: now + policy.minutes * 60000,
+    // Older open tabs must still count these in the SAME four-slot vault.
+    // They recognize training, while current clients resolve the runner tier.
+    id, kind: type === 'treasure-runner' ? 'training' : kind,
+    ...(type === 'treasure-runner' ? { runnerKind: kind } : {}),
+    slot: treasureSlots(profile).indexOf(null), readyAt: now + policy.minutes * 60000,
     xp: policy.minXP + Math.floor(intent.xpRoll * (policy.maxXP - policy.minXP + 1)),
     freezes: intent.freezeRoll < policy.freezeChance ? 1 : 0,
+    ...(policy.minCoins ? { coins: policy.minCoins + Math.floor(intent.xpRoll * (policy.maxCoins - policy.minCoins + 1)) } : {}),
   }];
   profile.extraChestState = state;
   return '';
@@ -249,6 +272,7 @@ export function applyProfileIntent(remote, intent, context = {}) {
       break;
     }
     case 'treasure-training':
+    case 'treasure-runner':
     case 'treasure-achievement':
     case 'treasure-recover':
     case 'treasure-open':
@@ -405,10 +429,11 @@ export function applyProfileIntent(remote, intent, context = {}) {
           return slot < 0 ? item : { ...item, slot };
         });
         const present = new Set(profile.extraChests.map(item => item.id));
-        const transferred = new Map([...(current.transferred || []), ...(incoming.transferred || []), ...overflow]
+        const transferred = new Map([...(current.transferred || []), ...(incoming.transferred || []), ...overflow.filter(item => !String(item.id).startsWith('runner:'))]
           .filter(item => item?.id && !present.has(item.id) && !context.consumedExtraIds?.has(item.id))
           .map(item => [item.id, item]));
         profile.extraChestState = {
+          runnerFinds: mergeRunnerFinds(current.runnerFinds, incoming.runnerFinds),
           trainingDay: [current.trainingDay || '', incoming.trainingDay || ''].sort().at(-1),
           achievements: { ...current.achievements, ...incoming.achievements },
           transferred: [...transferred.values()],
@@ -429,6 +454,10 @@ export function applyProfileIntent(remote, intent, context = {}) {
     default: reason = 'unsupported-intent';
   }
   return { profile: reason ? copy(remote || {}) : profile, applied: !reason && JSON.stringify(profile) !== before, reason, effects: reason ? {} : effects };
+}
+function mergeRunnerFinds(left = {}, right = {}) {
+  const day = [left.day || '', right.day || ''].sort().at(-1);
+  return { day, events: unique([...(left.day === day ? left.events || [] : []), ...(right.day === day ? right.events || [] : [])]).slice(0,2) };
 }
 
 function mergeBotsProgress(saved = {}, incoming = {}) {

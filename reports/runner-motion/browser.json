@@ -1,0 +1,121 @@
+{
+  "checks": [
+    "All six viewport sizes: no movement buttons, two compact header controls, full mobile scene, keyboard fast-fall, pause/settings/resume/exit.",
+    "Seven maps × seven characters × three quality levels: bounded camera, all lane centers and approaching obstacle widths visible, renderer never mutates physics.",
+    "Fourth-slot pickup, no fifth/end-round award, ready/waiting full notices, real hold-to-open reveal, bounded coin/XP rewards.",
+    "Native touch fast-fall, real full-screen/coarse-pointer layout, orientation change during movement and full-screen cleanup."
+  ],
+  "views": [
+    {
+      "w": 320,
+      "h": 568,
+      "game": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 568
+      },
+      "canvas": {
+        "width": 320,
+        "height": 568
+      },
+      "controls": 0,
+      "headerButtons": 2,
+      "headerExit": false
+    },
+    {
+      "w": 390,
+      "h": 844,
+      "game": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844
+      },
+      "canvas": {
+        "width": 390,
+        "height": 844
+      },
+      "controls": 0,
+      "headerButtons": 2,
+      "headerExit": false
+    },
+    {
+      "w": 768,
+      "h": 1024,
+      "game": {
+        "x": 12,
+        "y": 62,
+        "width": 744,
+        "height": 900
+      },
+      "canvas": {
+        "width": 742,
+        "height": 898
+      },
+      "controls": 0,
+      "headerButtons": 2,
+      "headerExit": false
+    },
+    {
+      "w": 1366,
+      "h": 768,
+      "game": {
+        "x": 163,
+        "y": 12,
+        "width": 1040,
+        "height": 744
+      },
+      "canvas": {
+        "width": 1038,
+        "height": 742
+      },
+      "controls": 0,
+      "headerButtons": 2,
+      "headerExit": false
+    },
+    {
+      "w": 1920,
+      "h": 1080,
+      "game": {
+        "x": 440,
+        "y": 90,
+        "width": 1040,
+        "height": 900
+      },
+      "canvas": {
+        "width": 1038,
+        "height": 898
+      },
+      "controls": 0,
+      "headerButtons": 2,
+      "headerExit": false
+    },
+    {
+      "w": 844,
+      "h": 390,
+      "game": {
+        "x": 12,
+        "y": 12,
+        "width": 820,
+        "height": 366
+      },
+      "canvas": {
+        "width": 818,
+        "height": 364
+      },
+      "controls": 0,
+      "headerButtons": 2,
+      "headerExit": false
+    }
+  ],
+  "geometry": [
+    {
+      "frames": 24696,
+      "minMargin": 20.41552228968132,
+      "maxRoll": 0.010581983289250887,
+      "maxCamera": 0.3256322793858077
+    }
+  ],
+  "errors": []
+}

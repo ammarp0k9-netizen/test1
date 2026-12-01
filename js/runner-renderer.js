@@ -33,8 +33,14 @@
     let destroyed = false, visualLane = 1, lastElapsed = null, activeTime = 0, horizonFog, travelFog, travelFogStyle, interiorFog, interiorFogStyle;
     const getMap = id => root.LootLinguaRunnerMaps?.get(id);
     let map = getMap('classic'), distance = 0, mapOrigin = 0, lastTunnelExit = -Infinity, curve = 0, climb = 0;
-    let cameraLane = 0, cameraY = 0, laneLean = 0, lastJump = false, landingAt = -Infinity, sceneryStyle, wallStyle;
+    let cameraLane = 0, cameraY = 0, cameraRoll = 0, laneLean = 0, lastJump = false, landingAt = -Infinity, sceneryStyle, wallStyle;
     const dust = Array.from({ length: 6 }, (_, i) => ({ side: i % 2 ? 1 : -1, spread: .035 + i * .018, age: 1, lane: 1, floor: 0 }));
+    const chestStyles = {
+      bronze:{face:'#b97744',shade:'#75462b',edge:'#d29b6d',metal:'#e6c69a'},
+      silver:{face:'#9eb7c9',shade:'#596f84',edge:'#c4d9e5',metal:'#e7eef0'},
+      gold:{face:'#e9bf62',shade:'#98722e',edge:'#ffda8c',metal:'#fff0bd'},
+    };
+    let pickupAt = -Infinity, pickupLane = 1, lastPickup = 0, wasSliding = false, crouchReleaseAt = -Infinity;
     const vehicleModels = new Map(); let modelsBuilt = 0;
     const ordered = [], vehicles = [], clipBuffer = [], clipIntersections = [];
     let scenerySprite = null, coinFace = null;
@@ -90,7 +96,7 @@
       if (clipped.length < (stroke ? 2 : 3)) return;
       context.beginPath();
       for (let i = 0; i < clipped.length; i++) {
-        const v = clipped[i], depth = Number(v[1]) || 0, scale = 17 / Math.max(2, 17 + depth);
+        const v = clipped[i], depth = Number(v[1]) || 0, scale = 20 / Math.max(2, 20 + depth);
         const sweep = curve || climb ? Math.max(0, 1 - scale) : 0;
         const bend = sweep * sweep;
         const x = width / 2 + (v[0] - 1 - cameraLane) * laneWidth * scale + curve * bend * laneWidth * 3;
@@ -101,7 +107,7 @@
       else { context.closePath(); context.fillStyle = color; context.fill(); }
     }
     function project(lane, z) {
-      const depth = Number(z) || 0, scale = 17 / Math.max(2, 17 + depth);
+      const depth = Number(z) || 0, scale = 20 / Math.max(2, 20 + depth);
       // A bounded perspective term keeps the road monotonic even downhill.
       // The former linear grade flattened the far downhill road;
       // clamping depth at 78 also introduced a sharp kink in every bend.
@@ -202,9 +208,11 @@
       width = nextW; height = nextH; dpr = nextDpr;
       canvas.width = background.width = Math.round(width * dpr);
       canvas.height = background.height = Math.round(height * dpr);
-      laneWidth = Math.min(width * .94, height * 1.24) / 3;
-      horizon = height * .285; ground = height * .84;
-      actorHeight = clamp(Math.min(height * .2, laneWidth * .85), 57, 128);
+      // A lower virtual camera: about 2.7 standing bodies above the road,
+      // rather than the distant overhead view imposed by a lane-width cap.
+      laneWidth = Math.min(width * .91, height * 1.18) / 3;
+      horizon = height * .39; ground = height * .88;
+      actorHeight = clamp(Math.min(height * .18, width * .39), 48, 176);
       metrics.dpr = dpr; travelFog = interiorFog = null; cacheScene();
     }
     function cacheScene() {
@@ -471,6 +479,28 @@
       mesh(blockTop, style.edge);
       mesh(lane < 1 ? blockRight : blockLeft, style.shade);
       mesh(blockFront, style.face);
+    }
+    function chest(entity,p,time) {
+      const style=chestStyles[entity.chestKind]||chestStyles.bronze;
+      shadow(p.x,p.y,laneWidth*.22*p.scale,actorHeight*.035*p.scale,.3);
+      worldBlock(entity.lane,entity.z,-.22,.22,0,.28,2.1,style);
+      worldBlock(entity.lane,entity.z,-.23,.23,.28,.44,2.15,{face:style.edge,edge:style.metal,shade:style.shade});
+      worldBlock(entity.lane,entity.z-.015,-.05,.05,.21,.36,.04,{face:style.metal,shade:style.shade,edge:style.edge});
+      const y=p.y-actorHeight*.29*p.scale;
+      line(context,p.x-laneWidth*.21*p.scale,y,p.x+laneWidth*.21*p.scale,y,style.shade,Math.max(.6,p.scale));
+      // One small glint, no shadow blur or expanding bitmap cache.
+      const pulse=reducedMotion?.matches ? 0 : Math.max(0,Math.sin(time*.003+entity.id));
+      if(p.scale>.16){const x=p.x+laneWidth*.15*p.scale,sy=p.y-actorHeight*.54*p.scale,r=Math.max(1,actorHeight*.045*p.scale);
+        context.globalAlpha*=.5+pulse*.5;line(context,x-r,sy,x+r,sy,style.metal,1);line(context,x,sy-r,x,sy+r,style.metal,1);}
+    }
+    function pickupSparkles(state) {
+      for(const event of state.events||[])if(event.type==='chest'&&event.id!==lastPickup){lastPickup=event.id;pickupAt=state.elapsed;pickupLane=visualLane;}
+      const t=(state.elapsed-pickupAt)/520;
+      if(t<0||t>1||reducedMotion?.matches)return;
+      const p=project(pickupLane,0);
+      for(let i=0;i<6;i++){const angle=i*Math.PI/3,x=p.x+Math.cos(angle)*actorHeight*t*.65,y=p.y-actorHeight*(.4+t*.5)+Math.sin(angle)*actorHeight*t*.3;
+        context.globalAlpha=(1-t)*.8;line(context,x-2,y,x+2,y,'#ffdf94',2);line(context,x,y-2,x,y+2,'#fff1c8',1);}
+      context.globalAlpha=1;
     }
     function worldRock(lane, z, level, style, detail) {
       for (let i = 0; i < 12; i++) { const v = rock[i], corner = i % 6;
@@ -951,17 +981,20 @@
       const target = clamp(Number(state.lane) || 0, 0, 2), previousLane = visualLane;
       visualLane += (target - visualLane) * (1 - Math.exp(-delta / 72));
       const pose = root.LootLinguaRunnerEngine.getPose(state);
-      const landed = lastJump && pose.action !== 'jump' && !state.impact;
+      const airborne = pose.action === 'jump' || pose.action === 'fall';
+      const landed = lastJump && !airborne && !state.impact;
       if (landed) {
         landingAt = state.elapsed;
         if (!reducedMotion?.matches) for (const particle of dust) { particle.age = 0; particle.lane = visualLane; particle.floor = pose.floor; }
       }
-      lastJump = pose.action === 'jump';
-      if (reducedMotion?.matches) { cameraLane = cameraY = laneLean = 0; for (const particle of dust) particle.age = 1; return; }
-      cameraLane += ((visualLane - 1) * .15 - cameraLane) * (1 - Math.exp(-delta / 170));
+      lastJump = airborne;
+      if (reducedMotion?.matches) { cameraLane = cameraY = cameraRoll = laneLean = 0; for (const particle of dust) particle.age = 1; return; }
+      cameraLane += ((visualLane - 1) * .35 - cameraLane) * (1 - Math.exp(-delta / 155));
       const landing = Math.max(0, 1 - (state.elapsed - landingAt) / 130);
-      cameraY += (pose.lift * actorHeight * .07 + landing * actorHeight * .018 - cameraY) * (1 - Math.exp(-delta / 95));
-      laneLean += ((previousLane - visualLane) * .34 - laneLean) * (1 - Math.exp(-delta / 70));
+      cameraY += (pose.lift * actorHeight * .14 + landing * actorHeight * .04 - cameraY) * (1 - Math.exp(-delta / 100));
+      const velocity = delta > 0 ? (visualLane - previousLane) * 16.67 / delta : 0;
+      cameraRoll += (clamp(-velocity * .12, -.016, .016) - cameraRoll) * (1 - Math.exp(-delta / 95));
+      laneLean += (clamp(-velocity * 1.4, -.20, .20) - laneLean) * (1 - Math.exp(-delta / 65));
       for (const particle of dust) particle.age += delta / 1000;
     }
     function landingDust() {
@@ -979,7 +1012,9 @@
     function actor(state, delta) {
       const p = project(visualLane, 0), h = actorHeight, phase = (Number(state.distance) || 0) * 1.55;
       const pose = root.LootLinguaRunnerEngine.getPose(state);
-      const jumping = pose.action === 'jump', sliding = pose.action === 'slide';
+      if(wasSliding&&pose.action==='run')crouchReleaseAt=state.elapsed;
+      wasSliding=pose.action==='slide';
+      const jumping = pose.action === 'jump' || pose.action === 'fall', sliding = pose.action === 'slide';
       const elevation = pose.feet * h;
       const sway = jumping || sliding ? 0 : -Math.abs(Math.sin(phase)) * h * .025;
       shadow(p.x, p.y - pose.floor * h + h * .025, h * (sliding ? .34 : .25) * (1 - pose.lift * .18), h * .065, .4 - pose.lift * .18);
@@ -998,13 +1033,15 @@
         if (impact.kind === 'hit' && age < 140) context.scale(1.07, .9);
       }
       if ((!impact || state.elapsed > impact.freezeUntil) && Number(state.invulnerableUntil) > Number(state.elapsed) && Math.floor(activeTime / 80) % 2) context.globalAlpha = .58;
-      drawCharacter(state, h, phase, pose);
+      const recovery=1-(state.elapsed-crouchReleaseAt)/110;
+      drawCharacter(state, h, phase, pose.action==='run'&&recovery>0?{...pose,action:'recover',tuck:smooth(recovery)}:pose);
       context.restore();
     }
     function drawCharacter(state, h, phase, pose) {
       const catalog = root.LootLinguaRunnerCharacters;
       const character = catalog?.get(state.characterId);
-      if (character && character.id !== 'explorer') catalog.draw(context, character, h, phase, pose);
+      if (['slide','fall','recover'].includes(pose.action) && catalog?.drawTumble) catalog.drawTumble(context, character, h, pose);
+      else if (character && character.id !== 'explorer') catalog.draw(context, character, h, phase, pose);
       else drawExplorer(state, h, phase, pose);
     }
     function portrait(character) {
@@ -1142,7 +1179,8 @@
       if (lastElapsed === null || elapsed < lastElapsed) visualLane = clamp(Number(state.lane) || 0, 0, 2);
       lastElapsed = elapsed; activeTime += delta; cameraAndLanding(state, delta);
       context.setTransform(dpr, 0, 0, dpr, 0, 0); context.globalAlpha = 1;
-      const overscan = cameraLane || cameraY ? Math.max(4, width * .015, height * .01) : 0;
+      const overscan = Math.max(4, Math.abs(cameraLane * laneWidth * .12) + height * Math.abs(cameraRoll), Math.abs(cameraY) + width * Math.abs(cameraRoll));
+      context.save(); context.translate(width / 2, height * .5); context.rotate(cameraRoll); context.translate(-width / 2, -height * .5);
       context.drawImage(background, 0, 0, background.width, background.height, -overscan - cameraLane * laneWidth * .12, -overscan + cameraY * .06, width + overscan * 2, height + overscan * 2);
       road(distance); environment(distance);
       const inside = tunnel && tunnel.z <= 0;
@@ -1173,7 +1211,8 @@
         context.save(); clipToTunnel(entity, passage);
         context.globalAlpha = alpha;
         const p = project(entity.lane ?? 1, entity.z);
-        if (entity.kind === 'coin') coin(entity, p, elapsed);
+        if (entity.kind === 'chest') chest(entity,p,elapsed);
+        else if (entity.kind === 'coin') coin(entity, p, elapsed);
         else obstacle(entity, p, false, passage?.destination && entity.z < tunnelEnd ? getMap(passage.mapId) : map);
         context.restore();
         metrics.drawn++;
@@ -1194,7 +1233,7 @@
       if (passage) { context.globalAlpha = tunnelAlpha; gate(passage, state); metrics.drawn++; }
       context.globalAlpha = 1;
       if (passage) for (const entity of ordered) if (entity.z < passage.z) drawEntity(entity);
-      landingDust(); actor(state, delta);
+      landingDust(); actor(state, delta); pickupSparkles(state);
       // The vehicle supports the feet, so it stays behind the actor. A beam
       // already passed by the feet is in front of the crouched body instead.
       for (const entity of ordered) {
@@ -1207,6 +1246,7 @@
       context.globalAlpha = 1;
       // Soft foreground vignette keeps HUD text in the DOM readable.
       context.fillStyle = 'rgba(3,12,20,.12)'; context.fillRect(0, 0, width, height * .12);
+      context.restore();
       return metrics;
     }
     function destroy() {
@@ -1224,7 +1264,7 @@
       resolution = next; resize(width, height); return true;
     }
     function diagnostics() {
-      return { ...metrics, resolution, destroyed, modelsBuilt, vehicleModels: vehicleModels.size,
+      return { ...metrics, resolution, destroyed, modelsBuilt, vehicleModels: vehicleModels.size, cameraLane, cameraRoll, actorHeight,
         bitmapBytes: (canvas.width * canvas.height + background.width * background.height + (scenerySprite ? scenerySprite.width * scenerySprite.height : 0) + (coinFace ? coinFace.width * coinFace.height : 0)) * 4 };
     }
     resize(options.width || 1, options.height || 1);

@@ -110,7 +110,39 @@
 @media (max-width: 360px) { .llr-brand small { font-size: 8px; letter-spacing: .08em; } .llr-header .llr-brand strong { font-size: 13px; } .llr-header .llr-icon-button { padding-inline: 7px; font-size: 11px; } }
 @media (max-width: 560px) { .llr-overlay { padding: 5px; } .llr-game { height: calc(100dvh - 10px); padding: 8px; gap: 7px; border-radius: 15px; } .llr-brand strong { font-size: 16px; } .llr-header { gap: 5px; } .llr-icon-button { padding: 7px 10px; } .llr-hud { inset: 9px 7px auto; } .llr-hud span { font-size: 11px; padding: 5px 7px; } .llr-screen { gap: 12px; } .llr-screen p { font-size: 13px; } .llr-challenge { top: 48px; } }
 @media (max-height: 480px) and (orientation: landscape) { .llr-game { width: 100%; height: calc(100dvh - 10px); padding: 6px; grid-template-columns: minmax(0,1fr) 108px; grid-template-rows: auto minmax(0,1fr); gap: 5px; } .llr-header { grid-column: 1/-1; } .llr-viewport { grid-column: 1; grid-row: 2; } .llr-controls { grid-column: 2; grid-row: 2; grid-template-columns: repeat(2,minmax(0,1fr)); } .llr-hint { display: none; } .llr-screen { gap: 7px; padding: 10px; } .llr-screen h2 { font-size: 22px; } .llr-screen p { font-size: 11px; } .llr-tutorial { display: none; } .llr-challenge { top: 40px; padding: 4px; } .llr-challenge strong { font-size: 20px; } }
-/* A more compact portrait playfield, with room for the existing touch controls. */
-@media (max-width:560px) and (orientation:portrait) {
-  .llr-game { height:min(calc(100dvh - 10px),calc(115dvw + 210px)); }
+/* The scene owns the available viewport; controls float in its safe upper edge. */
+.llr-game { display:block; width:min(100%,1040px); height:min(900px,calc(100dvh - 24px)); padding:0; isolation:isolate; }
+.llr-viewport { width:100%; height:100%; border:0; border-radius:inherit; }
+.llr-header { position:absolute; z-index:10; inset:12px 14px auto; pointer-events:none; }
+.llr-header > button { pointer-events:auto; width:42px; min-width:42px; height:42px; padding:0; font:700 21px/1 system-ui; background:#092330b8; border-color:#bad6cf55; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+.llr-brand { text-align:start; text-shadow:0 2px 9px #000; }
+.llr-brand strong { font-size:15px; }
+.llr-brand small { font-size:8px; }
+.llr-hud { top:66px; }
+.llr-challenge { top:106px; }
+.llr-hint { position:absolute; bottom:8px; inset-inline:12px; pointer-events:none; padding:4px 8px; border-radius:8px; color:#e1efeb; background:#05131d99; }
+.llr-screen { padding-block-start:86px; padding-block-end:40px; }
+.llr-map-screen { padding-block-start:72px; }
+.llr-exit-button { margin-block-start:12px; padding:12px 22px; border:1px solid #dd9f8555; border-radius:12px; background:#9c53431c; color:#efc5b7; font:700 13px/1.5 inherit; cursor:pointer; }
+.llr-pause-help { font-size:12px!important; color:#a4bdbb!important; }
+.llr-pickup-notice { position:absolute; z-index:4; inset:auto 6% 48px; margin:0 auto; max-width:470px; padding:12px 16px; border:1px solid #e3bf7180; border-radius:14px; background:#122d36ee; color:#ffe5a9; font:700 13px/1.7 inherit; text-align:center; direction:rtl; pointer-events:none; }
+.llr-map-notice { top:104px; }
+@media(max-width:900px) and (pointer:coarse), (max-width:560px) {
+  .llr-overlay { padding:0; }
+  .llr-game { width:100%; height:100dvh; max-height:none; border:0; border-radius:0; }
+  .llr-header { top:max(10px,env(safe-area-inset-top)); left:max(12px,env(safe-area-inset-left)); right:max(12px,env(safe-area-inset-right)); }
+  .llr-hud { top:calc(60px + env(safe-area-inset-top)); }
+  .llr-challenge { top:calc(102px + env(safe-area-inset-top)); }
+  .llr-hint { bottom:max(6px,env(safe-area-inset-bottom)); font-size:9px; }
+  .llr-screen { padding-top:calc(76px + env(safe-area-inset-top)); padding-bottom:calc(40px + env(safe-area-inset-bottom)); }
 }
+.llr-game:fullscreen { width:100%; height:100%; max-height:none; border:0; border-radius:0; }
+@media(max-height:480px) and (orientation:landscape) {
+  .llr-header { inset-block-start:max(6px,env(safe-area-inset-top)); }
+  .llr-brand { display:none; }
+  .llr-header { justify-content:flex-start; }
+  .llr-hud { top:8px; left:120px; right:120px; }
+  .llr-challenge { top:46px; left:24%; right:24%; }
+  .llr-screen { padding:55px 18px 18px; }
+}
+@media(prefers-reduced-motion:reduce) { .llr-header > button { backdrop-filter:none; -webkit-backdrop-filter:none; } }

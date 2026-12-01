@@ -4,7 +4,7 @@ import { getApps }  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-ap
 import { getFirestore, doc, getDoc, getDocFromServer, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { GUIDE_TOUR, guideStorageKey } from './guide-coverage.mjs?v=identity-1';
-import { applyProfileIntent, profileOperationId, profileStorageIntents, mergeOnboardingProgress } from './profile-sync-policy.mjs?v=identity-1';
+import { applyProfileIntent, profileOperationId, profileStorageIntents, mergeOnboardingProgress } from './profile-sync-policy.mjs?v=runner-chests-1';
 import { needsStreakSettlement, streakCalendar, streakTimeZone } from './daily-streak.mjs?v=streak-days-1';
 import './profile-session.mjs?v=auth-owner-1';
 
@@ -165,12 +165,13 @@ function scheduleProfileReadRecovery(user, delay = 10000) {
 function profileOutboxPrefix(uid) { return `lootlingua:profile-outbox:v1:${uid}:`; }
 function botsOutboxPrefix(uid) { return `lootlingua:profile-outbox:bots-v1:${uid}:`; }
 function treasureOutboxPrefix(uid) { return `lootlingua:profile-outbox:treasure-v1:${uid}:`; }
+function runnerTreasureOutboxPrefix(uid) { return `lootlingua:profile-outbox:treasure-v2:${uid}:`; }
 function runnerOutboxPrefix(uid) { return `lootlingua:profile-outbox:runner-v1:${uid}:`; }
 function streakOutboxPrefix(uid) { return `lootlingua:profile-outbox:streak-v1:${uid}:`; }
 function identityOutboxPrefix(uid) { return `lootlingua:profile-outbox:identity-v1:${uid}:`; }
 function rejectedProfilePrefix(uid) { return `lootlingua:profile-rejected:v1:${uid}:`; }
 function profileOutboxPrefixes(uid) {
-  return [profileOutboxPrefix(uid), botsOutboxPrefix(uid), treasureOutboxPrefix(uid), runnerOutboxPrefix(uid), streakOutboxPrefix(uid), identityOutboxPrefix(uid)];
+  return [profileOutboxPrefix(uid), botsOutboxPrefix(uid), treasureOutboxPrefix(uid), runnerTreasureOutboxPrefix(uid), runnerOutboxPrefix(uid), streakOutboxPrefix(uid), identityOutboxPrefix(uid)];
 }
 function profileReceiptId(id) {
   const encoded = encodeURIComponent(id);
@@ -194,7 +195,8 @@ function readProfileOutbox(uid, includeRejected = false) {
 }
 function expectedProfileOutcome(commands, reason) {
   const type = commands.length === 1 && commands[0].type;
-  return (type === 'treasure-training' && ['training-already-earned', 'training-not-qualified', 'treasure-full'].includes(reason)) ||
+  return (type === 'treasure-runner' && ['runner-chest-already-earned', 'runner-chest-daily-limit', 'extra-chest-unavailable', 'treasure-full'].includes(reason)) ||
+    (type === 'treasure-training' && ['training-already-earned', 'training-not-qualified', 'treasure-full'].includes(reason)) ||
     (type === 'treasure-achievement' && ['achievement-already-claimed', 'treasure-full'].includes(reason)) ||
     (['treasure-open', 'treasure-recover'].includes(type) && ['extra-chest-unavailable', 'extra-chest-waiting', 'treasure-full'].includes(reason)) ||
     (type === 'loot-open' && reason === 'chest-cooldown');
@@ -359,7 +361,9 @@ function queueProfileCommands(commands, options = {}) {
   // out of their queue so they cannot receipt a game command as unsupported.
   const hasRunnerPurchase = commands.some(command => command.type === 'runner-purchase' ||
     command.type === 'guest-import' && command.profile?.runnerUnlocks?.length);
-  const prefix = commands.some(command => command.type === 'identity' || command.type === 'guest-import' && command.profile?.avatar)
+  const prefix = commands.some(command => command.type === 'treasure-runner' || command.type === 'treasure-open' && String(command.chestId).startsWith('runner:'))
+    ? runnerTreasureOutboxPrefix(owner.uid)
+    : commands.some(command => command.type === 'identity' || command.type === 'guest-import' && command.profile?.avatar)
     ? identityOutboxPrefix(owner.uid)
     : commands.some(command => command.type === 'streak-check' || command.streakAt)
     ? streakOutboxPrefix(owner.uid)
@@ -426,6 +430,7 @@ async function transactProfileOutbox(owner, options = {}) {
   const results = {};
   let persistedData = null;
   let streakFreezesUsed = 0;
+  let rejectedRunnerChest = false;
   const deferred = new Set();
   while (current()) {
     const operations = readProfileWork(owner.uid).filter(operation => !deferred.has(operation.key)).slice(0, 20);
@@ -437,6 +442,7 @@ async function transactProfileOutbox(owner, options = {}) {
     const repairRefs = repairs.map(operation => doc(profileDb, 'users', owner.uid, 'meta', profileReceiptId('repair:chest-v1:' + operation.id)));
     const consumedIds = [...new Set(operations.flatMap((operation) => operation.commands.flatMap((command) =>
       command.type === 'extra-add' ? (command.chests || []).map((chest) => String(chest.id)) :
+        command.type === 'treasure-runner' ? [`runner:${command.runId}:${command.pickupIndex}`] :
         ['extra-remove', 'treasure-open', 'treasure-recover'].includes(command.type) ? [String(command.chestId)] :
         command.type === 'guest-import' ? [...(command.profile?.extraChests || []), ...(command.profile?.extraChestState?.transferred || [])]
           .map(chest => String(chest.id)) : [])))];
@@ -551,6 +557,7 @@ async function transactProfileOutbox(owner, options = {}) {
     for (const operation of operations) {
       const outcome = result.outcomes[operation.id];
       const failure = outcome?.reason;
+      if (failure === 'treasure-full' && operation.commands.some(command => command.type === 'treasure-runner')) rejectedRunnerChest = true;
       if (outcome?.deferred) { deferred.add(operation.key); continue; }
       if ((failure && !expectedProfileOutcome(operation.commands, failure)) || outcome?.recoveryChecked) {
         const { key, ...stored } = operation;
@@ -574,6 +581,7 @@ async function transactProfileOutbox(owner, options = {}) {
       window.__lootlinguaProfileSnapshot = { uid: owner.uid, exists: true, data: persistedData, readFailed: false };
     }
   }
+  if (current() && rejectedRunnerChest) window.dispatchEvent(new CustomEvent('lootlingua:runner-chest-full', { detail:{ uid:owner.uid } }));
   return { saved: current(), profile: persistedData, results, streakFreezesUsed };
 }
 window.flushProfileIntents = function(options = {}) {
@@ -637,6 +645,22 @@ window.commitProfileIntent = async function(intent) {
 window.hasPendingProfileIntent = function(type) {
   const uid = profileAuth.currentUser?.uid;
   return Boolean(uid && readProfileOutbox(uid).some(item => item.commands.some(command => command.type === type)));
+};
+// Read the existing durable outbox; this does not read Firebase or grant a reward.
+// Only admissions are projected, so an unconfirmed open never frees a slot.
+window.projectPendingTreasure = function(data) {
+  const uid = profileAuth.currentUser?.uid;
+  if (!uid || window.__lootlinguaProfileSnapshot?.uid !== uid) return data;
+  let projected = data;
+  for (const operation of readProfileOutbox(uid)) for (const command of operation.commands) {
+    if (!['treasure-runner','treasure-training','treasure-achievement','treasure-recover'].includes(command.type)) continue;
+    const before = new Set((projected?.extraChests || []).map(chest => chest.id));
+    const next = applyProfileIntent(projected, command, { now: operation.createdAt });
+    if (next.reason) continue;
+    projected = next.profile;
+    projected.extraChests = (projected.extraChests || []).map(chest => before.has(chest.id) ? chest : { ...chest, pending: true });
+  }
+  return projected;
 };
 window.addEventListener?.('online', () => {
   window.flushProfileIntents?.();

@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "Actual quota path: fourth admission is durable locally, no Firestore award or fifth end-round chest.",
+    "Real reload preserves the pending reservation; recovery admits exactly one chest with a fresh verified wait and no early XP/coins.",
+    "Actual SDK + current Firestore Rules: waiting open rejected, duplicate open receipted once, correct coins/XP and existing freezes preserved."
+  ],
+  "errors": []
+}

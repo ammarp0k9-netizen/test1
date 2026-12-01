@@ -2,7 +2,7 @@ import { GUIDE_TOUR, mergeGuideCoverage, readGuideCoverage } from './guide-cover
 import { adoptGuestIdentity } from './identity-policy.mjs';
 import { createGuestDictionaryMerge } from './guest-dictionary-merge.js?v=full-merge-1';
 import { savedGuestError } from './saved-guest-session.js';
-import { legacyWordMastery, mergeCanonical, mergeJourney, mergeMastery, mergeProfile, number, pickGate, time, union } from './guest-progress-policy.js?v=identity-1';
+import { legacyWordMastery, mergeCanonical, mergeJourney, mergeMastery, mergeProfile, number, pickGate, time, union } from './guest-progress-policy.js?v=runner-chests-1';
 
 const duplicateReasons = new Set(['word_transition_new_learning', 'word_transition_learning_reviewing', 'word_mastered_first',
   'word_remastered', 'daily_chest_unlock', 'motivation_milestone']);

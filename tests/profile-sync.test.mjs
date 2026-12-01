@@ -95,6 +95,35 @@ function client(db, options = {}) {
   };
 }
 
+const runnerPickup = (index,runId='device-run-123') => ({type:'treasure-runner',day:'2026-12-01',runId,pickupIndex:index,kind:'silver',distance:900+index*1800,eventId:`runner:${runId}:${index}`,xpRoll:.7,freezeRoll:.9});
+test('runner pickups racing across devices cannot occupy a fifth slot or pay a duplicate open',async()=>{
+ const existing=Array.from({length:3},(_,i)=>({id:'old-'+i,slot:i,kind:'training',readyAt:0,xp:7,freezes:0}));
+ const db=database({extraChests:existing,userXP:40,runnerCoins:8}),a=client(db),b=client(db);
+ await Promise.all([a.root.commitProfileIntent(runnerPickup(0)),b.root.commitProfileIntent(runnerPickup(0,'other-run-123'))]);
+ assert.equal(db.profile().extraChests.length,4);assert.equal(db.profile().runnerCoins,8);assert.equal(db.profile().userXP,40);
+ const chest=db.profile().extraChests.find(c=>c.runnerKind==='silver');chest.readyAt=0;
+ db.controls.loseAck=true;
+ await a.root.commitProfileIntent({type:'treasure-open',chestId:chest.id,eventId:'runner-open-once'});
+ await Promise.all([a.root.flushProfileIntents(),b.root.commitProfileIntent({type:'treasure-open',chestId:chest.id,eventId:'other-open'})]);
+ assert.equal(db.profile().runnerCoins,8+chest.coins);assert.equal(db.profile().userXP,40+chest.xp);assert.equal(db.profile().extraChests.length,3);
+ assert.equal(db.profile().extraChestState.transferred,undefined);
+ const before=clone(db.profile());db.profile().extraChestState.runnerFinds={day:'2026-12-02',events:[]};
+ const replay=await a.root.commitProfileIntent({...runnerPickup(0),day:'2026-12-03',eventId:'changed-event-id'});
+ assert.equal(replay.reason,'extra-chest-unavailable');assert.equal(db.profile().runnerCoins,before.runnerCoins);assert.equal(db.profile().extraChests.length,3);
+});
+test('quota-deferred runner admissions survive reload, reserve slots locally and reconcile without a hidden overflow',async()=>{
+ const db=database({extraChests:Array.from({length:2},(_,i)=>({id:'old-'+i,kind:'training',readyAt:0,xp:7,freezes:0}))});
+ const localStore=storage(),a=client(db,{storage:localStore});
+ a.root.__lootlinguaProfileSnapshot={uid:'A',data:db.profile(),readFailed:false};
+ a.root.LootLinguaCloudBackoff={assertAvailable(){throw Object.assign(Error('quota'),{code:'resource-exhausted'})},classify:()=>({temporary:true,reason:'quota'}),pause:()=>60000,remaining:()=>60000};
+ await a.root.commitProfileIntent(runnerPickup(0));await a.root.commitProfileIntent(runnerPickup(1));
+ assert.equal(a.root.projectPendingTreasure(db.profile()).extraChests.length,4);assert.equal(db.profile().extraChests.length,2);
+ const reloaded=client(db,{storage:localStore});assert.equal(reloaded.root.projectPendingTreasure(db.profile()).extraChests.length,4);
+ const b=client(db);await b.root.commitProfileIntent(runnerPickup(0,'other-run-123'));
+ await reloaded.root.flushProfileIntents();
+ assert.equal(db.profile().extraChests.length,4);assert.equal(reloaded.pending.length,0);assert.equal(db.profile().extraChestState.transferred,undefined);
+});
+
 test('stale full snapshots cannot overwrite XP, spendable balances, counters or streak tuples', async () => {
   const db = database({ userXP: 500, runnerCoins: 2, streakFreezes: 0, dailyStreak: 1, lastActivityDate: '2026-11-04', perfectQuizzes: 9 });
   const stale = client(db, { local: { userXP: 100, runnerCoins: 100, streakFreezes: 5, dailyStreak: 90, perfectQuizzes: 0, xpEconomyVersion: 2 } });

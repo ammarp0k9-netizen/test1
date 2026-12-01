@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const characters = [
-    { id: 'explorer', name: 'المستكشف', description: 'السترة الفيروزية وحقيبة الكنوز الأصلية.', accent: '#dcb978' },
+    { id: 'explorer', name: 'المستكشف', description: 'السترة الفيروزية وحقيبة الكنوز الأصلية.', accent: '#dcb978', main: '#317e80', shade: '#20565f', trim: '#edbd65', legs: '#173d51', skin: '#d8a579', hair: '#284551', shoulders: .20, hips: .09 },
     { id: 'mechanic', name: 'مهندسة الميناء', description: 'لباس عمل برتقالي، ضفيرة، وحزام عدّة.', accent: '#f8ab63', main: '#c96437', shade: '#8f3f34', trim: '#ffe0a0', legs: '#323b4e', skin: '#b87352', hair: '#392336', shoulders: .20, hips: .096 },
     { id: 'ranger', name: 'كشّافة السرو', description: 'عباءة قصيرة بمشبك ورقة، جزمة جلد وشعر مجعّد.', accent: '#acd07b', main: '#507a49', shade: '#29483d', trim: '#c6b47c', legs: '#38463e', skin: '#85503d', hair: '#282129', shoulders: .17, hips: .085 },
     { id: 'alpinist', name: 'متسلّق الصقيع', description: 'معطف مبطّن، قبعة فرو وحقيبة بحبال تسلّق.', accent: '#a5ecff', main: '#6095be', shade: '#396588', trim: '#d9f0ee', legs: '#3b5477', skin: '#e6b795', hair: '#58434c', shoulders: .24, hips: .11 },
@@ -151,7 +151,7 @@
   }
 
   function draw(ctx, c, height, phase, pose) {
-    const sliding = pose.action === 'slide', jumping = pose.action === 'jump';
+    const sliding = pose.action === 'slide', jumping = pose.action === 'jump' || pose.action === 'fall';
     const stride = Math.sin(phase), tuck = jumping ? Math.sin(Math.PI * pose.fraction) : 0;
     const settle = sliding ? 1 - (1 - Math.min(1, pose.fraction * 5)) ** 2 : 0;
     const hipY = sliding ? -.155 : -.345;
@@ -212,5 +212,71 @@
     ellipse(ctx, c.id === 'diver' ? c.trim : c.skin, handX,handY,.035,.038);
     ellipse(ctx, '#ffe3b744', handX-.010,handY-.012,.017,.013);
   }
-  root.LootLinguaRunnerCharacters = Object.freeze({ list: Object.freeze(characters), get, draw });
+  // Reused local 3D joints, pitched about the body's horizontal axis.
+  // Sorting the limbs by depth makes a forward roll, not a flat cartwheel.
+  const rollJoints = Array.from({length:16},()=>({x:0,y:0,z:0,s:1}));
+  const rollParts = ['legL','legR','armL','armR','body','head','pack'].map(kind=>({kind,depth:0}));
+  function drawTumble(ctx, c = characters[0], height, pose) {
+    const ease=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+    const t=Math.max(0,Math.min(1,pose.fraction||0)), falling=pose.action==='fall';
+    const tuck=pose.tuck??(falling?ease(t):pose.fromFall?1:ease(t/.08));
+    const angle=pose.action==='recover'?0:Math.PI*2*ease(t);
+    const co=Math.cos(angle),si=Math.sin(angle),view=.32,vc=Math.cos(view),vs=Math.sin(view);
+    const point=(i,nx,ny,nz,tx,ty,tz)=>{
+      const p=rollJoints[i],x=nx+(tx-nx)*tuck,y=ny+(ty-ny)*tuck,z=nz+(tz-nz)*tuck;
+      const yy=y*co-z*si,zz=y*si+z*co,depth=zz*vc-yy*vs;
+      p.s=1/(1+depth*.48);p.x=x*p.s;p.y=-.205-(yy*vc+zz*vs)*p.s;p.z=depth;
+    };
+    point(0,0,.71,0,0,.12,-.05);
+    for(const side of [-1,1]){
+      const right=side>0;
+      point(right?2:1,side*c.shoulders,.52,0,side*c.shoulders*.86,.065,.02);
+      point(right?4:3,side*c.hips,.15,0,side*c.hips,-.08,.02);
+      point(right?6:5,side*c.hips,-.025,0,side*.13,-.10,-.12);
+      point(right?8:7,side*c.hips,-.217,0,side*.095,.015,-.19);
+      point(right?10:9,side*(c.shoulders+.055),.29,0,side*.21,-.04,-.08);
+      point(right?12:11,side*(c.shoulders+.018),.15,0,side*.14,-.10,-.13);
+    }
+    point(13,0,.50,0,0,.055,.015);point(14,0,.16,0,0,-.075,.025);
+    point(15,0,.35,-.07,0,-.01,-.105);
+    for(const part of rollParts){const p=rollJoints;
+      part.depth=part.kind==='head'?p[0].z:part.kind==='pack'?p[15].z:part.kind==='body'?(p[13].z+p[14].z)/2:
+        part.kind==='legL'?(p[3].z+p[5].z+p[7].z)/3:part.kind==='legR'?(p[4].z+p[6].z+p[8].z)/3:
+        part.kind==='armL'?(p[1].z+p[9].z+p[11].z)/3:(p[2].z+p[10].z+p[12].z)/3;
+    }
+    rollParts.sort((a,b)=>b.depth-a.depth);
+    ctx.save();ctx.scale(height,height);
+    for(const part of rollParts){const p=rollJoints;
+      if(part.kind==='body'){
+        const a=p[13],b=p[14],w=c.shoulders*1.65*(a.s+b.s)/2;
+        stroke(ctx,c.shade,w,a.x,a.y,b.x,b.y);
+        stroke(ctx,c.main,w*.79,a.x-w*.07,a.y,b.x-w*.07,b.y);
+        ellipse(ctx,c.trim,b.x,b.y,w*.38,.017*b.s);
+        if(c.id==='ranger'||c.id==='nomad')stroke(ctx,c.main,w*.52,a.x-w*.25,a.y,b.x-w*.25,b.y+.025);
+      }else if(part.kind==='head'){
+        const h=p[0],radius=.101*h.s;
+        ellipse(ctx,c.skin,h.x,h.y,radius,radius);
+        ellipse(ctx,'#ffe3b744',h.x-radius*.3,h.y-radius*.3,radius*.25,radius*.42);
+        // The skull keeps its volume while the hat/helmet changes orientation.
+        if(Math.abs(co)>.12){ctx.save();ctx.translate(h.x,h.y);ctx.scale(.87*h.s,.87*h.s*co);ctx.translate(0,.851);helmet(ctx,c,0,true);
+          if(c.id==='explorer'){ellipse(ctx,c.hair,0,-.90,.118,.09);stroke(ctx,c.trim,.03,-.11,-.87,.11,-.87);}ctx.restore();}
+      }else if(part.kind==='pack'){
+        if(c.id==='mechanic')continue;
+        const a=p[15],gear=c.id==='diver'?'#ab7953':c.id==='alpinist'?'#2b526d':c.id==='explorer'?'#143d4c':c.shade;
+        ellipse(ctx,gear,a.x,a.y,.105*a.s,.074*a.s);
+        stroke(ctx,c.trim,.014*a.s,a.x-.065*a.s,a.y-.025*a.s,a.x+.065*a.s,a.y-.025*a.s);
+        if(c.id==='explorer')polygon(ctx,c.trim,[a.x,a.y-.04*a.s,a.x+.035*a.s,a.y,a.x,a.y+.04*a.s,a.x-.035*a.s,a.y]);
+      }else{
+        const leg=part.kind.startsWith('leg'),right=part.kind.endsWith('R');
+        const a=p[leg?(right?4:3):(right?2:1)],b=p[leg?(right?6:5):(right?10:9)],d=p[leg?(right?8:7):(right?12:11)];
+        const width=(leg?.106:.077)*(a.s+b.s+d.s)/3;
+        stroke(ctx,leg?c.legs:c.shade,width,a.x,a.y,b.x,b.y,d.x,d.y);
+        stroke(ctx,leg?'#ffffff13':c.main,width*.66,a.x-.01,a.y,b.x-.01,b.y,d.x-.01,d.y);
+        if(leg){ellipse(ctx,'#142332',d.x,d.y,.061*d.s,.035*d.s);stroke(ctx,c.trim,.023*d.s,d.x-.045*d.s,d.y-.008,d.x+.045*d.s,d.y-.008);}
+        else ellipse(ctx,c.id==='diver'?c.trim:c.skin,d.x,d.y,.036*d.s,.038*d.s);
+      }
+    }
+    ctx.restore();
+  }
+  root.LootLinguaRunnerCharacters = Object.freeze({ list: Object.freeze(characters), get, draw, drawTumble });
 })(window);

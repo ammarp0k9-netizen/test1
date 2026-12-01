@@ -1,4 +1,4 @@
-import { applyProfileIntent, TREASURE_CAPACITY, TREASURE_TYPES, treasureChests, treasureSlots } from './profile-sync-policy.mjs?v=identity-1';
+import { applyProfileIntent, TREASURE_CAPACITY, TREASURE_TYPES, treasureChests, treasureSlots } from './profile-sync-policy.mjs?v=runner-chests-1';
 
 const root = window;
 const guestKey = 'lootlingua:guest-treasure:v1';
@@ -14,11 +14,17 @@ function readGuest() {
   return record && typeof record === 'object' ? record : {};
 }
 
-function finishGuestReward(vault) {
+async function finishGuestReward(vault) {
   if (!vault.pendingReward) return vault;
-  const { userXP, streakFreezes } = vault.pendingReward;
+  const session = generation();
+  const { userXP, streakFreezes, coins, eventId } = vault.pendingReward;
+  if (coins) {
+    const result = await root.LootLinguaGateRunner?.RunnerCoinWallet.credit(coins,eventId);
+    if (!result?.saved) throw Error('Guest coin reward could not be saved');
+  }
+  if (owner() !== 'guest' || generation() !== session) throw Error('Guest reward owner changed');
   root.applyCanonicalLootlinguaProfile({
-    userXP, streakFreezes: Math.max(streakFreezes, getStreakFreezeCount()),
+    userXP: Math.max(userXP,root.getLootlinguaProfilePayload().userXP || 0), streakFreezes: Math.max(streakFreezes, getStreakFreezeCount()),
   });
   delete vault.pendingReward;
   localStorage.setItem(guestKey, JSON.stringify(vault));
@@ -30,12 +36,16 @@ function profile() {
     try { return readGuest(); } catch { return {}; }
   }
   const snapshot = root.__lootlinguaProfileSnapshot;
-  return snapshot?.uid === owner() && !snapshot.readFailed ? snapshot.data || {} : null;
+  // The existing owner-scoped confirmed preview remains useful while quota or
+  // connectivity blocks a read. Admissions reserve locally; opening still needs
+  // the existing receipted cloud transaction and never pays from this preview.
+  const data = snapshot?.uid === owner() ? snapshot.data || (!snapshot.readFailed ? {} : null) : null;
+  return data && (root.projectPendingTreasure?.(data) || data);
 }
 
 function describe(chest) {
-  const type = TREASURE_TYPES[chest.kind];
-  return `صندوق ${type.label} · ${type.minXP}–${type.maxXP} XP · فرصة تجميد السلسلة ${Math.round(type.freezeChance * 100)}٪`;
+  const type = TREASURE_TYPES[chest.runnerKind || chest.kind];
+  return `صندوق ${type.label}${type.minCoins ? ` · ${type.minCoins}–${type.maxCoins} عملة جري` : ''} · ${type.minXP}–${type.maxXP} XP · فرصة تجميد السلسلة ${type.freezeChance * 100}٪`;
 }
 
 async function commit(command) {
@@ -43,12 +53,20 @@ async function commit(command) {
   const isCurrent = () => owner() === uid && generation() === session;
   try {
     if (uid !== 'guest') {
-      const result = await root.commitProfileIntent?.(command);
+      const admission = ['treasure-runner','treasure-training','treasure-achievement','treasure-recover'].includes(command.type);
+      const work = () => {
+        if (!isCurrent()) return { reason:'owner-changed' };
+        if (admission && (!profile() || treasureChests(profile()).length >= TREASURE_CAPACITY)) return { reason:'treasure-full' };
+        return root.commitProfileIntent?.(command);
+      };
+      const result = admission && navigator.locks ? await navigator.locks.request('lootlingua:treasure-admission:'+uid,work) : await work();
+      if (result?.reason === 'treasure-full') return result;
       return isCurrent() && (result?.saved || result?.deferred) ? result : { reason: isCurrent() ? 'save-failed' : 'owner-changed' };
     }
-    const work = () => {
+    const work = async () => {
       if (!isCurrent()) return { reason: 'owner-changed' };
-      const guest = finishGuestReward(readGuest());
+      const guest = await finishGuestReward(readGuest());
+      if (!isCurrent()) return { reason: 'owner-changed' };
       if (command.type === 'treasure-open') root.checkAndUpdateStreak?.();
       const current = root.getLootlinguaProfilePayload();
       const next = applyProfileIntent({
@@ -59,10 +77,11 @@ async function commit(command) {
       const { reward } = next.effects;
       const { extraChests, extraChestState } = next.profile;
       const vault = { extraChests, extraChestState };
-      if (reward) vault.pendingReward = { userXP: next.profile.userXP, streakFreezes: next.profile.streakFreezes };
+      if (reward) vault.pendingReward = { userXP: next.profile.userXP, streakFreezes: next.profile.streakFreezes,
+        coins: reward.coins || 0, eventId: 'treasure:' + command.chestId };
       localStorage.setItem(guestKey, JSON.stringify(vault));
       markGuestDataDirty();
-      finishGuestReward(vault);
+      await finishGuestReward(vault);
       return { applied: true, reward };
     };
     return navigator.locks ? await navigator.locks.request(guestKey, work) : work();
@@ -83,6 +102,7 @@ function awardRolls() {
 
 async function training(game, runId, score) {
   if (!runId || score < (game === 'runner' ? 3 : 1)) return '';
+  if (treasureChests(profile()).length >= TREASURE_CAPACITY) return fullMessage();
   const day = todayStr();
   const result = await commit({ type: 'treasure-training', day, eventId: `${day}:${game}:${runId}`, game, score, ...awardRolls() });
   if (result.applied) {
@@ -95,10 +115,28 @@ async function training(game, runId, score) {
     }); } catch (error) { console.warn('[Treasure] Notice unavailable; the chest is already saved.', error?.message); }
     return 'كسبت صندوق تدريب. يجهز بعد 20 دقيقة.';
   }
-  if (result.reason === 'treasure-full') return 'الخزنة ممتلئة. افتح صندوقًا لتكسب صندوق تدريب في جولة قادمة.';
+  if (result.reason === 'treasure-full') return fullMessage();
   if (result.reason === 'training-already-earned') return 'استلمت صندوق التدريب لهذا اليوم.';
   if (result.reason === 'save-failed') return 'تعذّر تأكيد صندوق التدريب الآن. راجع الخزنة بعد المزامنة.';
   return '';
+}
+function fullMessage() {
+  const ready = treasureChests(profile()).some(chest => !chest.pending && chest.readyAt <= Date.now());
+  return ready ? 'خزنة الصناديق ممتلئة! لديك صناديق جاهزة للفتح. افتحها في الكنز لتوفير مساحة للمكافآت القادمة.'
+    : 'خزنة الصناديق ممتلئة. انتظر حتى يجهز أحد الصناديق ثم افتحه في الكنز لتوفير مساحة.';
+}
+function runnerAvailability() {
+  const data = profile(), finds = data?.extraChestState?.runnerFinds;
+  return { available: !!data && treasureChests(data).length < TREASURE_CAPACITY && !(finds?.day === todayStr() && finds.events?.length >= 2),
+    full: !!data && treasureChests(data).length >= TREASURE_CAPACITY };
+}
+async function collectRunner(runId,event) {
+  if (!runnerAvailability().available) return { applied:false, reason:runnerAvailability().full?'treasure-full':'runner-chest-daily-limit', text:runnerAvailability().full ? fullMessage() : '' };
+  const result = await commit({type:'treasure-runner',day:todayStr(),runId,pickupIndex:event.pickupIndex,kind:event.kind,
+    distance:event.distance,eventId:`runner:${runId}:${event.pickupIndex}`,...awardRolls()});
+  return {...result,text:result.applied ? `جمعت صندوقًا ${TREASURE_TYPES[event.kind].label}! ستجده في الكنز.`
+    : result.deferred ? 'الصندوق محفوظ محليًا بانتظار تأكيد المزامنة. ستجده في الكنز.'
+    : result.reason === 'treasure-full' ? fullMessage() : result.reason === 'save-failed' ? 'تعذّر حفظ الصندوق. لم تُحتسب مكافأة.' : ''};
 }
 
 function achievement(award) {
@@ -140,8 +178,8 @@ async function runAction(command) {
     const result = await commit(command);
     if (uid !== owner() || session !== generation()) return;
     if (result.reward && result.applied) {
-      const { xp, freezes } = result.reward;
-      root.showToast?.(`فتحت الصندوق وحصلت على ${xp} XP${freezes ? ' وتجميد سلسلة' : ''}.`, 'success', { persist: false });
+      const { xp, freezes, coins } = result.reward;
+      root.showToast?.(`فتحت الصندوق وحصلت على ${coins ? coins + ' عملة جري · ' : ''}${xp} XP${freezes ? ' وتجميد سلسلة' : ''}.`, 'success', { persist: false });
       root.launchConfetti?.();
       if (typeof renderLootSummary === 'function') renderLootSummary();
     } else if (result.reason === 'treasure-full') {
@@ -178,9 +216,11 @@ function revealChest(chest, source) {
   shell.className = 'chest-reveal'; shell.setAttribute('role', 'dialog'); shell.setAttribute('aria-modal', 'true');
   shell.setAttribute('aria-labelledby', 'chestRevealTitle');
   shell.innerHTML = '<div class="chest-reveal-card" tabindex="-1"><h2 id="chestRevealTitle"></h2><p>اضغط مطولًا على الصندوق لتكشف مكافأتك.</p><button type="button" class="chest-reveal-open" aria-label="اضغط مطولًا لفتح الصندوق"></button><div class="chest-reveal-result" role="status"></div><button type="button" class="entry-secondary chest-reveal-close">لاحقًا</button></div>';
-  shell.dataset.kind = chest.kind;
+  const kind = chest.runnerKind || chest.kind;
+  shell.dataset.kind = kind;
+  if (TREASURE_TYPES[kind].tone) shell.style.setProperty('--chest-tone',TREASURE_TYPES[kind].tone);
   if (source) shell.style.setProperty('--chest-tone', getComputedStyle(source).getPropertyValue('--chest-tone'));
-  shell.querySelector('h2').textContent = 'صندوق ' + TREASURE_TYPES[chest.kind].label;
+  shell.querySelector('h2').textContent = 'صندوق ' + TREASURE_TYPES[kind].label;
   const card = shell.firstElementChild, trigger = shell.querySelector('.chest-reveal-open'), message = shell.querySelector('.chest-reveal-result');
   const art = chestArt(); trigger.append(art);
   let frame = 0, started = 0, opening = false;
@@ -195,10 +235,10 @@ function revealChest(chest, source) {
     trigger.classList.remove('is-holding');
     opening = true; trigger.disabled = true; card.classList.add('is-opening'); message.textContent = 'جارٍ تأكيد المكافأة…';
     try {
-      const result = await runAction({ type: 'treasure-open', chestId: chest.id, eventId: 'open:' + chest.id });
+      const result = await runAction({ type: 'treasure-open', chestId: chest.id, eventId: (chest.runnerKind ? 'open:runner-v2:' : 'open:') + chest.id });
       if (uid !== owner() || session !== generation()) return;
       if (result?.reward && result.applied) {
-        message.textContent = '+' + result.reward.xp + ' XP' + (result.reward.freezes ? ' · تجميد سلسلة' : '');
+        message.textContent = (result.reward.coins ? '+' + result.reward.coins + ' عملة جري · ' : '') + '+' + result.reward.xp + ' XP' + (result.reward.freezes ? ' · تجميد سلسلة' : '');
         card.querySelector('p').textContent = 'مكافأتك محفوظة. تستحق هذا الإنجاز!';
         shell.querySelector('.chest-reveal-close').textContent = 'متابعة المغامرة';
         card.classList.add('is-revealed');
@@ -241,7 +281,7 @@ function draw() {
   const awards = data ? pendingAchievements() : [];
   const transfers = data?.extraChestState?.transferred || [];
   const now = Date.now(), full = chests.length >= TREASURE_CAPACITY;
-  const signature = JSON.stringify([owner(), !!data, slots.map(chest => chest && [chest.id, chest.readyAt <= now]), awards.map(award => award.id), transfers.map(chest => chest.id)]);
+  const signature = JSON.stringify([owner(), !!data, slots.map(chest => chest && [chest.id,chest.kind,chest.runnerKind,chest.pending,chest.readyAt,chest.readyAt <= now]), awards.map(award => award.id), transfers.map(chest => chest.id)]);
   if (lastDraw !== signature) {
     lastDraw = signature;
     byId('treasureVaultCapacity').textContent = `${chests.length}/${TREASURE_CAPACITY}`;
@@ -254,17 +294,20 @@ function draw() {
       slot.append(icon);
       if (chest) {
         slot.type = 'button';
-        slot.dataset.kind = chest.kind;
+        const kind = chest.runnerKind || chest.kind;
+        slot.dataset.kind = kind;
+        if (TREASURE_TYPES[kind].tone) slot.style.setProperty('--chest-tone',TREASURE_TYPES[kind].tone);
         slot.dataset.chestId = chest.id;
-        const ready = chest.readyAt <= now;
+        const ready = !chest.pending && chest.readyAt <= now;
         slot.classList.toggle('is-ready', ready);
-        slot.setAttribute('aria-label', `${describe(chest)} · ${ready ? 'جاهز للفتح' : 'بانتظار موعد الفتح'}`);
+        slot.setAttribute('aria-label', `${describe(chest)} · ${chest.pending ? 'بانتظار تأكيد المزامنة' : ready ? 'جاهز للفتح' : 'بانتظار موعد الفتح'}`);
         const name = document.createElement('strong'), time = document.createElement('small');
-        name.textContent = TREASURE_TYPES[chest.kind].label;
+        name.textContent = TREASURE_TYPES[kind].label;
         time.dataset.chestTime = '';
         slot.append(name, time);
         slot.addEventListener('click', () => {
-          if (chest.readyAt <= Date.now()) revealChest(chest, slot);
+          if (chest.pending) root.showToast?.('الصندوق محفوظ محليًا. انتظر تأكيد المزامنة قبل فتحه.', 'info', { persist:false });
+          else if (chest.readyAt <= Date.now()) revealChest(chest, slot);
           else root.showToast?.(`${describe(chest)}. يفتح بعد ${formatLootTime(chest.readyAt - Date.now())}.`, 'info', { persist: false });
         });
       } else slot.setAttribute('aria-label', 'خانة فارغة');
@@ -290,7 +333,7 @@ function draw() {
     if (!chest) return;
     const time = grid.children[index]?.querySelector('[data-chest-time]');
     if (!time) return;
-    const text = chest.readyAt <= now ? 'افتح' : formatLootTime(chest.readyAt - now);
+    const text = chest.pending ? 'بانتظار المزامنة' : chest.readyAt <= now ? 'افتح' : formatLootTime(chest.readyAt - now);
     if (time.textContent !== text) time.textContent = text;
   });
 }
@@ -299,7 +342,7 @@ function facts(now = Date.now()) {
   const data = profile();
   if (!data) return { complete: false };
   const chests = treasureChests(data);
-  const ready = chests.filter(chest => chest.readyAt <= now);
+  const ready = chests.filter(chest => !chest.pending && chest.readyAt <= now);
   return {
     complete: true,
     count: ready.length,
@@ -323,13 +366,13 @@ function refresh() {
 }
 
 root.LootLinguaTreasure = Object.freeze({
-  refresh, facts, training, offerAchievements,
+  refresh, facts, training, offerAchievements, runnerAvailability, collectRunner, fullMessage,
   hasPendingAchievement: id => pendingAchievements().some(award => award.id === id),
   canClaimAchievement: () => !!profile() && treasureChests(profile()).length < TREASURE_CAPACITY,
   claimAchievement: award => runAction(achievement(award)),
   guestProfile() {
     try {
-      const { extraChests, extraChestState } = owner() === 'guest' ? finishGuestReward(readGuest()) : readGuest();
+      const { extraChests, extraChestState } = readGuest();
       return extraChestState || extraChests?.length ? { extraChests: extraChests || [], extraChestState: extraChestState || {} } : null;
     } catch { return null; }
   },
@@ -342,8 +385,19 @@ root.addEventListener('lootlingua:auth-state', () => {
   reveal.cancelHold?.();
   root.LootLinguaModalFocus?.close(reveal); root.unlockBackgroundScroll?.('extra-chest'); reveal.remove(); reveal = null;
 });
-root.addEventListener('storage', event => { if (event.key === guestKey && owner() === 'guest') refresh(); });
-if (owner() === 'guest') {
-  try { finishGuestReward(readGuest()); } catch (error) { console.warn('[Treasure] Guest reward will be retried.', error?.message || error); }
+root.addEventListener('storage', event => {
+  if (event.key === guestKey && owner() === 'guest' || event.key?.startsWith('lootlingua:profile-outbox:treasure-')) {
+    refresh(); root.dispatchEvent(new Event('lootlingua:treasure-changed'));
+  }
+});
+function recoverGuestReward() {
+  if (owner() !== 'guest') return;
+  const work = () => owner() === 'guest' ? finishGuestReward(readGuest()) : null;
+  void (navigator.locks ? navigator.locks.request(guestKey, work) : work()).catch(error => console.warn('[Treasure] Guest reward will be retried.', error?.message));
 }
+root.addEventListener('lootlingua:auth-state', recoverGuestReward);
+root.addEventListener('lootlingua:runner-chest-full', event => {
+  if(event.detail?.uid===owner()&&!root.__lootlinguaRunnerInputActive)root.showToast?.(fullMessage(),'info',{persist:false});
+});
+recoverGuestReward();
 refresh();
