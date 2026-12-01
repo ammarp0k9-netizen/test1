@@ -24,7 +24,7 @@ function barrier(b){
 function truck(b){
   const enamel='#437c7c', steel='#394e53';
   b.box(0,.54,0,1.67,.27,3.98,steel);
-  for(const x of [-.80,.80])for(const z of [-1.22,1.14])wheel(b,x,z,.405);
+  // Axles are instanced and rotated by the traffic renderer.
   // Rounded cab, split windshield, headlights, bumper and slatted cargo bed.
   b.box(0,1.00,1.18,1.70,.69,1.54,enamel);
   b.box(0,1.34,1.66,1.53,.105,.65,'#639592');

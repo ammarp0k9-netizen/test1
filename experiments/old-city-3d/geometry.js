@@ -12,10 +12,17 @@ const norm = new T.Vector3(), color = new T.Color(), rotation = new T.Quaternion
 const translation = new T.Vector3(), size = new T.Vector3(), euler = new T.Euler();
 export const surface = new T.MeshLambertMaterial({vertexColors: true, flatShading: true});
 
+export const nightUniform={value:0};
+surface.onBeforeCompile=shader=>{
+  shader.uniforms.cityNight=nightUniform;
+  shader.vertexShader='attribute float glow; varying float cityGlow;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n cityGlow=glow;');
+  shader.fragmentShader='uniform float cityNight; varying float cityGlow;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vec3(1.0,.54,.19)*cityGlow*cityNight;');
+};
+const luminous=new Set(['#ffcc73','#ffbe70','#ffe3a7','#ef8662','#ffe2a0','#374e54','#ffd87a']);
 export class Batch {
   constructor(lowDetail = false) {
     this.lowDetail=lowDetail;
-    this.positions = []; this.normals = []; this.colors = []; this.indices = [];
+    this.glows=[]; this.positions = []; this.normals = []; this.colors = []; this.indices = [];
   }
   part(shape, x, y, z, w, h, d, tint, rx = 0, ry = 0, rz = 0) {
     translation.set(x,y,z); size.set(w,h,d);
@@ -23,13 +30,13 @@ export class Batch {
     matrix.compose(translation, rotation, size); normalMatrix.getNormalMatrix(matrix);
     const start = this.positions.length / 3;
     const {position, normal} = shape.attributes;
-    color.set(tint);
+    color.set(tint);const glow=luminous.has(tint)?1:0;
     for (let i = 0; i < position.count; i++) {
       pos.fromBufferAttribute(position,i).applyMatrix4(matrix);
       norm.fromBufferAttribute(normal,i).applyMatrix3(normalMatrix).normalize();
       this.positions.push(pos.x,pos.y,pos.z);
       this.normals.push(norm.x,norm.y,norm.z);
-      this.colors.push(color.r,color.g,color.b);
+      this.colors.push(color.r,color.g,color.b);this.glows.push(glow);
     }
     if (shape.index) {
       for (const i of shape.index.array) this.indices.push(start+i);
@@ -64,6 +71,7 @@ export class Batch {
   }
   mesh() {
     const g = new T.BufferGeometry();
+    g.setAttribute('glow',new T.Float32BufferAttribute(this.glows,1));
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3));
     g.setAttribute('normal',new T.Float32BufferAttribute(this.normals,3));
     g.setAttribute('color',new T.Float32BufferAttribute(this.colors,3));

@@ -124,7 +124,7 @@ import { ConeGeometry } from './vendor/three.module.min.js';
 let flag;
 function flagForm(){return flag ||= new ConeGeometry(.5,1,3).rotateZ(Math.PI);}
 
-export function cityBlock(index,extras) {
+export function cityBlock(index,extras,region="market") {
   const b=new Batch(!extras);
   b.box(0,-.18,0,10,.30,BLOCK,'#c9a386');
   // Large sandstone pavers in staggered courses, with hairline sand joints.
@@ -145,6 +145,24 @@ export function cityBlock(index,extras) {
       b.box(side*4.67,.015,-8+i*3,.12,.017,1.5,'#bb8e71');
     }
     const seed=index*8+(side>0?4:0);
+    if(region==='viaduct'){
+      b.box(side*4.82,.28,0,.32,.55,BLOCK,'#cdab8d');
+      b.box(side*4.82,.64,0,.39,.09,BLOCK,pale);
+      for(const oz of [-7,0,7]){
+        b.box(side*4.82,1.38,oz,.50,.56,.60,'#c39677');
+        b.oval(side*4.82,1.74,oz,.31,.27,.31,'#ffcc73');
+      }
+      b.box(side*4.82,-3.8,-7,.72,7.6,1.2,'#a78673');
+      b.arch(side*4.82,-6.15,0,5.25,5.77,.77,pale,Math.PI/2);
+      b.box(side*12,-7.7,0,14,.24,BLOCK,'#b49a85');
+      for(let k=0;k<2;k++){
+        const bx=side*(10.5+noise(seed+k)*6),bz=-5+k*9,hh=2.5+noise(seed+3+k)*2.3;
+        b.box(bx,-7.58+hh/2,bz,4,hh,5,walls[(index+k)%6]);
+        b.box(bx,-7.56+hh,bz,4.17,.16,5.16,pale);
+        if(k===1)roofDome(b,bx,-7.53+hh,bz,1.29);
+      }
+      continue;
+    }
     shop(b,side,-4.6,seed,extras);
     if((index+(side>0?1:0))%3===1){
       palm(b,side*6.5,4.1,4.8+noise(seed),seed);
@@ -159,13 +177,14 @@ export function cityBlock(index,extras) {
       b.cylinder(x,.14,z,.16,.2,.28,basalt,8);
     }
   }
-  if(index%4===2) gateway(b,6.5);
-  if(index%3===0) flags(b,-4,index%4);
+  if(region==="market" && index%4===2) gateway(b,6.5);
+  if(region==="market" && index%3===0) flags(b,-4,index%4);
   return b.mesh();
 }
 
 export function skyline(){
   const b=new Batch();
+  b.box(0,-4.4,-105,216,8.8,39,'#baa18d');
   // Layers of hills and a citadel set behind the vanishing point.
   for(let i=-8;i<=8;i++){
     const x=i*12;

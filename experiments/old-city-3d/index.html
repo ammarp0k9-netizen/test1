@@ -14,21 +14,33 @@
   <div class="shade" aria-hidden="true"></div>
   <header>
     <div class="brand"><span class="seal" aria-hidden="true"><i></i></span><span dir="ltr">LootLingua</span></div>
-    <div id="score" hidden><span><strong id="meters">0</strong> م</span><span class="divider"></span><i class="gem" aria-hidden="true"></i><strong id="coins" aria-label="عملات الجولة">0</strong></div>
+    <div id="score" hidden><span><strong id="meters">0</strong> م</span><span class="divider"></span><i class="gem" aria-hidden="true"></i><strong id="coins" aria-label="عملات الجولة">0</strong><span id="hearts" aria-label="القلوب">♥♥♥</span></div>
     <div class="toolbar">
       <label id="quality-wrap"><span class="quality-icon" aria-hidden="true">▥</span><select id="quality" aria-label="جودة الرسومات">
         <option value="turbo">توربو</option><option value="stable">أداء مستقر</option><option value="ultra">أقصى جرافيك</option>
       </select></label>
+      <button type="button" class="tool" id="settings" aria-label="إعدادات مساعدة الاصطدام" title="إعدادات مساعدة الاصطدام">⚙</button>
       <button type="button" class="tool" id="full" aria-label="ملء الشاشة" title="ملء الشاشة"><i class="expand" aria-hidden="true"></i></button>
       <button type="button" class="tool" id="pause" aria-label="إيقاف مؤقت" title="إيقاف مؤقت" hidden><i class="bars" aria-hidden="true"></i></button>
     </div>
   </header>
+  <aside id="question" hidden><small>اختر معنى الكلمة</small><strong id="word" dir="auto"></strong><div id="answers" dir="ltr"><span></span><span></span><span></span></div></aside>
+  <output id="feedback" hidden aria-live="polite"></output>
   <section id="panel" aria-labelledby="title">
     <p id="eyebrow"><i></i><span id="context">تجربة الجري ثلاثية الأبعاد</span></p>
     <h1 id="title">المدينة القديمة</h1>
     <p id="detail">اركض بين الأقواس، واجمع عملات السوق.</p>
     <div class="actions"><button type="button" id="primary">ابدأ الجري <b aria-hidden="true">←</b></button><button type="button" id="again" hidden>من البداية</button></div>
+    <div id="options" hidden><button type="button" id="preview-open">معاينة مساعدة الاصطدام</button><button type="button" id="vault-toggle">خزنة التجربة</button><button type="button" id="exit">خروج</button></div>
+    <div id="vault" hidden></div>
     <p class="hint"><span class="touch">اسحب يمينًا أو يسارًا لتبديل الحارة، ولأعلى للقفز ولأسفل للانزلاق.</span><span class="keys">الأسهم للحركة والقفز والانزلاق <span>·</span> مسافة للقفز</span></p>
+  </section>
+  <section id="preview-controls" aria-label="إعدادات مساعدة الاصطدام" hidden>
+    <strong>مساعدة بعد الاصطدام</strong><div class="choice" role="group" aria-label="طريقة التعافي">
+    <button id="help-on" type="button" aria-pressed="true">اختيار تجاوز آمن</button>
+    <button id="help-off" type="button" aria-pressed="false">المرور في نفس الحارة</button></div>
+    <p id="help-description"></p><details id="extra-settings"><summary>الصوت وتلميحات اللعب</summary><label><input id="audio-on" type="checkbox"> صوت العملات والإجابات</label><label><input id="speech-on" type="checkbox"> نطق الكلمة</label><label><input id="hints-on" type="checkbox"> تلميحات العوائق</label></details><small id="example-status" aria-live="off"></small>
+    <div class="preview-actions"><button id="example-next" type="button">المثال التالي</button><button id="example-close" type="button">رجوع</button></div>
   </section>
   <output id="stats" dir="ltr" hidden></output>
   <span class="sr" id="notice" aria-live="polite"></span>

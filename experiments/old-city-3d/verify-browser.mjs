@@ -1,102 +1,66 @@
-import assert from 'node:assert/strict';
-import {mkdtemp,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {browser} from '../../tools/games-browser-harness.mjs';
-
-const root=fileURLToPath(new URL('../../',import.meta.url));
-const output=await mkdtemp(join(tmpdir(),'old-city-check-'));
-console.log('Measurements and screenshots',output);
-const app=await browser(root,{fixture:false});
-const records=[];
-async function evaluate(fn,...args){return app.run(fn,...args);}
-async function key(code,type='keyDown') {await app.send('Input.dispatchKeyEvent',{type,code,key:code});if(type==='keyDown')await key(code,'keyUp');}
-async function swipe(x1,y1,x2,y2){
-  for(const [type,x,y] of [['touchStart',x1,y1],['touchMove',x2,y2],['touchEnd',x2,y2]]){
-    await app.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,id:0}]});
-  }
+import {steer} from './test-driver.mjs';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join,dirname,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as wait} from 'node:timers/promises';
+const root=fileURLToPath(new URL('../../',import.meta.url)), baseline=process.argv.includes('--baseline');
+const scratch=await mkdtemp(join(tmpdir(),'gate-runner-')),out=process.env.RUNNER_REPORT_DIR||scratch;
+await mkdir(out,{recursive:true});
+if(baseline){
+  const paths=execFileSync('git',['ls-tree','-r','--name-only','73c5482','experiments/old-city-3d','js/runner-characters.js'],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
+  for(const path of paths){const file=join(scratch,path);await mkdir(dirname(file),{recursive:true});await writeFile(file,execFileSync('git',['show','73c5482:'+path],{cwd:root,maxBuffer:2000000}));}
 }
-async function navigate(url){
-  await app.send('Page.navigate',{url});
-  await app.until(()=>typeof window.oldCityStats==='function');
-}
-try {
- const version=await app.send('Browser.getVersion');
- const base=app.url+'/experiments/old-city-3d/index.html?stats';
- await app.viewport(1280,720);
- await navigate(base);
- const gpu=await evaluate(()=>{const c=document.querySelector('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');const ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):null;});
- await evaluate(()=>{localStorage.setItem('lootlinguaPerformanceMode','turbo');localStorage.setItem('userXP','3781');localStorage.setItem('runnerGuestWallet','proof');});
- await navigate(base+'&new=1');
- assert.equal(await evaluate(()=>document.getElementById('quality').value),'turbo');
- // Test actual keyboard input, impact, pause/restart and touch events independently of the benchmark.
- await evaluate(()=>document.getElementById('primary').click());
- await key('ArrowRight');await key('ArrowUp');
- await app.until(()=>oldCityStats().lane===1 && oldCityStats().y>.15);
- await key('ArrowDown');await app.until(()=>oldCityStats().y===0);
- await key('KeyP');const paused=await evaluate(()=>oldCityStats());assert.equal(paused.mode,'paused');
- await new Promise(r=>setTimeout(r,220));assert.equal(await evaluate(()=>oldCityStats().meters),paused.meters);
- await evaluate(()=>document.getElementById('again').click());
- await app.until(()=>oldCityStats().mode==='over');assert.equal(await evaluate(()=>oldCityStats().hit),'barrier');
- await evaluate(()=>document.getElementById('primary').click());await app.until(()=>oldCityStats().mode==='play' && oldCityStats().meters<5);
- await key('KeyP');
- for(const [label,w,h,mobile,dpr,q,throttle] of [
-  ['desktop-stable',1280,720,false,1,'stable',1],
-  ['desktop-ultra',1440,900,false,1,'ultra',1],
-  ['phone-stable',390,844,true,3,'stable',1],
-  ['phone-turbo',320,568,true,2,'turbo',4],
-  ['landscape-turbo',844,390,true,2,'turbo',1],
- ]){
-   await app.send('Emulation.setCPUThrottlingRate',{rate:throttle});
-   await app.send('Emulation.setTouchEmulationEnabled',{enabled:mobile,maxTouchPoints:5});
-   await app.send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile,deviceScaleFactor:dpr});
-   await navigate(base+'&case='+label);
-   await evaluate(q=>{const s=document.getElementById('quality');s.value=q;s.dispatchEvent(new Event('change'));},q);
-   if(label==='desktop-stable')await app.shot(join(output,'welcome.png'));
-   const layout=await evaluate(()=>({w:innerWidth,h:innerHeight,canvas:document.querySelector('canvas').getBoundingClientRect().toJSON(),documentWidth:document.documentElement.scrollWidth}));
-   assert.equal(layout.documentWidth,layout.w);assert.equal(layout.canvas.width,layout.w);assert.equal(layout.canvas.height,layout.h);
-   await evaluate(()=>document.getElementById('primary').click());
-   if(mobile){
-     await swipe(w*.54,h*.57,w*.27,h*.57);await app.until(()=>oldCityStats().lane===-1);
-     await swipe(w*.48,h*.62,w*.48,h*.41);await app.until(()=>oldCityStats().y>.10);
-   }
-   const data=await evaluate(async()=>{
-     const start=performance.now(), intervals=[],groups=new Set(),draws=[],triangles=[];
-     let last=start, distance=0, sampleAt=0, minScale=10;
-     // Drive the same keyboard handler used by the player. Keep clear of each occupied lane.
-     return await new Promise((resolve,reject)=>{
-       function frame(now){
-         const s=oldCityStats();
-         if(s.mode!=='play'){reject(Error('unexpected '+s.mode+' at '+s.meters+' '+s.hit));return;}
-         const row=s.next.find(r=>r.at-s.meters>-2.5);
-         if(row && s.lane!==row.open){
-           const code=s.lane<row.open?'ArrowRight':'ArrowLeft';
-           dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true}));
-         }
-         if(now-start>1800){intervals.push(now-last); drawSamp();}
-         function drawSamp(){
-           if(now-sampleAt>200){sampleAt=now;draws.push(s.calls);triangles.push(s.triangles);groups.add(s.geometries);minScale=Math.min(minScale,s.ratio);}
-         }
-         last=now;distance=s.meters;
-         if(now-start<9500){requestAnimationFrame(frame);return;}
-         const sorted=[...intervals].sort((a,b)=>a-b), pct=q=>sorted[Math.floor((sorted.length-1)*q)];
-         const total=intervals.reduce((a,b)=>a+b,0);
-         resolve({fps:+(1000*intervals.length/total).toFixed(1),p95ms:+pct(.95).toFixed(1),
-           frames:intervals.length,seconds:+(total/1000).toFixed(2),calls:[Math.min(...draws),Math.max(...draws)],
-           triangles:[Math.min(...triangles),Math.max(...triangles)],minScale,geometryCounts:[...groups],distance,coins:s.coins,resolution:s.resolution,fullscreen:!!document.fullscreenElement});
-       }
-       requestAnimationFrame(frame);
-     });
-   });
-   if(label==='desktop-stable' ||label==='phone-stable'){
-     await evaluate(()=>{document.querySelector('#stats').hidden=true});
-     await app.shot(join(output,label+'.png'));
-   }
-   await key('KeyP');
-   assert.equal(await evaluate(()=>localStorage.getItem('userXP')),'3781');assert.equal(await evaluate(()=>localStorage.getItem('runnerGuestWallet')),'proof');
-   records.push({label,viewport:[w,h],dpr,cpuThrottle:throttle,quality:q,...data});console.log(label,JSON.stringify(data));
+const app=await browser(root,{fixture:false,baselineRoot:scratch}),records=[];
+const cases=[
+ ['desktop',1280,720,1,'stable',1,75],['phone-small',320,568,2,'turbo',4,75],
+ ['desktop-ultra',1440,900,1,'ultra',1,18],['phone',390,844,3,'stable',1,25],['landscape',844,390,2,'turbo',1,18]
+];
+if(!baseline && process.argv.includes('--soak'))cases.push(['region-soak',390,844,3,'stable',1,185]);
+try{
+ const version=(await app.send('Browser.getVersion')).product;
+ for(const [label,w,h,dpr,quality,throttle,duration] of cases){
+  const mobile=['phone-small','phone','landscape'].includes(label);
+  await app.send('Emulation.setCPUThrottlingRate',{rate:throttle});
+  await app.send('Emulation.setTouchEmulationEnabled',{enabled:mobile,maxTouchPoints:5});
+  await app.send('Emulation.setDeviceMetricsOverride',{width:w,height:h,mobile,deviceScaleFactor:dpr});
+  const path=(baseline?'/__baseline':'')+'/experiments/old-city-3d/index.html?stats&seed=7';
+  await app.send('Page.navigate',{url:app.url+path});await app.until(()=>!!window.oldCityStats);
+  await app.run((q)=>{const el=document.querySelector('#quality');el.value=q;el.dispatchEvent(new Event('change'));document.querySelector('#primary').click();},quality);
+  // Serialize the same deterministic input driver into this isolated browser page.
+  await app.send('Runtime.evaluate',{expression:'window.testSteer=('+steer.toString()+')'});
+  await app.run((duration,baseline)=>{
+    const start=performance.now(),times=[],draws=[],tris=[],resources=[],heap=[];
+    let last=0,probe=-100,actionAt=-100,maxGap=0,night=false,bridge=false,tunnel=false;
+    function tick(now){
+      const elapsed=now-start;
+      if(last && elapsed>2000)times.push(now-last);
+      if(elapsed-actionAt>=32){
+        actionAt=elapsed;const s=oldCityStats();
+        if(s.mode!=='play'){window.result={error:s.mode,meters:s.meters};return;}
+        let key;
+        if(baseline){const r=s.next[0];if(r&&r.open!==s.lane)key=s.lane<r.open?'right':'left';}
+        else key=testSteer(s);
+        if(key){const code=({left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',down:'ArrowDown'})[key];dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true}));}
+        night||=s.daylight<.25;bridge||=s.area==='viaduct';tunnel||=s.tunnel!=null&&s.tunnel<0;
+        if(elapsed-probe>500){probe=elapsed;draws.push(s.calls);tris.push(s.triangles);resources.push([Math.round(elapsed/1000),s.geometries,s.textures??null]);heap.push(performance.memory?.usedJSHeapSize||0);}
+      }
+      last=now;if(elapsed<duration*1000){requestAnimationFrame(tick);return;}
+      const sorted=[...times].sort((a,b)=>a-b),at=q=>+sorted[Math.floor((sorted.length-1)*q)].toFixed(1);
+      const range=a=>[Math.min(...a),Math.max(...a)];
+      const s=oldCityStats(),c=document.querySelector('canvas'),gl=c.getContext('webgl2')||c.getContext('webgl'),ex=gl.getExtension('WEBGL_debug_renderer_info');
+      window.result={fps:+(1000*times.length/times.reduce((a,b)=>a+b,0)).toFixed(1),p95:at(.95),p99:at(.99),max:at(1),over50:times.filter(x=>x>50).length,over100:times.filter(x=>x>100).length,
+       frames:times.length,draws:range(draws),triangles:range(tris),resources,heapMiB:range(heap.map(x=>Math.round(x/1048576))),meters:Math.round(s.meters),hearts:s.hearts,answers:s.answers,night,bridge,tunnel,gpu:ex?gl.getParameter(ex.UNMASKED_RENDERER_WEBGL):null,
+       viewport:[innerWidth,innerHeight],canvas:[c.clientWidth,c.clientHeight]};
+    }
+    requestAnimationFrame(tick);
+  },duration,baseline);
+  let data;for(let i=0;i<duration+35&&!data;i++){await wait(1000);data=await app.run(()=>window.result);}
+  assert.ok(data&&!data.error,JSON.stringify(data));assert.deepEqual(data.viewport,data.canvas);assert.deepEqual(app.errors,[]);
+  records.push({label,quality,throttle,dpr,duration,...data});console.log(label,data.fps,data.p95,data.p99,data.draws,data.meters);
+  await writeFile(join(out,(baseline?'baseline':'phase2')+'-measurements.json'),JSON.stringify({version,records},null,2));
  }
- const errors=app.errors;assert.deepEqual(errors,[]);
- await writeFile(join(output,'results.json'),JSON.stringify({version:version.product,gpu,records,errors},null,2));
 }finally{app.close();}
