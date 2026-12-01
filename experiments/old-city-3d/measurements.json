@@ -1,0 +1,174 @@
+{
+  "version": "Chrome/158.0.8127.38",
+  "gpu": "ANGLE (Intel, Intel(R) HD Graphics (0x00000152) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "records": [
+    {
+      "label": "desktop-stable",
+      "viewport": [
+        1280,
+        720
+      ],
+      "dpr": 1,
+      "cpuThrottle": 1,
+      "quality": "stable",
+      "fps": 59.8,
+      "p95ms": 16.8,
+      "frames": 461,
+      "seconds": 7.71,
+      "calls": [
+        28,
+        29
+      ],
+      "triangles": [
+        64020,
+        74588
+      ],
+      "minScale": 0.96,
+      "geometryCounts": [
+        35
+      ],
+      "distance": 92.09691066907408,
+      "coins": 14,
+      "resolution": [
+        1229,
+        691
+      ],
+      "fullscreen": false
+    },
+    {
+      "label": "desktop-ultra",
+      "viewport": [
+        1440,
+        900
+      ],
+      "dpr": 1,
+      "cpuThrottle": 1,
+      "quality": "ultra",
+      "fps": 58.6,
+      "p95ms": 17.5,
+      "frames": 453,
+      "seconds": 7.73,
+      "calls": [
+        29,
+        30
+      ],
+      "triangles": [
+        72874,
+        83688
+      ],
+      "minScale": 1,
+      "geometryCounts": [
+        35
+      ],
+      "distance": 92.09691066907408,
+      "coins": 14,
+      "resolution": [
+        1440,
+        900
+      ],
+      "fullscreen": false
+    },
+    {
+      "label": "phone-stable",
+      "viewport": [
+        390,
+        844
+      ],
+      "dpr": 3,
+      "cpuThrottle": 1,
+      "quality": "stable",
+      "fps": 59.8,
+      "p95ms": 16.8,
+      "frames": 462,
+      "seconds": 7.73,
+      "calls": [
+        28,
+        29
+      ],
+      "triangles": [
+        64020,
+        74588
+      ],
+      "minScale": 1.08,
+      "geometryCounts": [
+        35
+      ],
+      "distance": 93.17256367096097,
+      "coins": 15,
+      "resolution": [
+        421,
+        911
+      ],
+      "fullscreen": false
+    },
+    {
+      "label": "phone-turbo",
+      "viewport": [
+        320,
+        568
+      ],
+      "dpr": 2,
+      "cpuThrottle": 4,
+      "quality": "turbo",
+      "fps": 59.8,
+      "p95ms": 16.8,
+      "frames": 461,
+      "seconds": 7.71,
+      "calls": [
+        27,
+        28
+      ],
+      "triangles": [
+        40792,
+        48414
+      ],
+      "minScale": 0.84,
+      "geometryCounts": [
+        28,
+        29
+      ],
+      "distance": 93.42088586169051,
+      "coins": 15,
+      "resolution": [
+        268,
+        477
+      ],
+      "fullscreen": false
+    },
+    {
+      "label": "landscape-turbo",
+      "viewport": [
+        844,
+        390
+      ],
+      "dpr": 2,
+      "cpuThrottle": 1,
+      "quality": "turbo",
+      "fps": 59.8,
+      "p95ms": 16.8,
+      "frames": 461,
+      "seconds": 7.71,
+      "calls": [
+        27,
+        28
+      ],
+      "triangles": [
+        40792,
+        48742
+      ],
+      "minScale": 0.84,
+      "geometryCounts": [
+        28,
+        29
+      ],
+      "distance": 94.08325182369873,
+      "coins": 15,
+      "resolution": [
+        708,
+        327
+      ],
+      "fullscreen": false
+    }
+  ],
+  "errors": []
+}

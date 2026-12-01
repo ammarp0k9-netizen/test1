@@ -1,0 +1,81 @@
+import * as T from './vendor/three.module.min.js';
+
+// Bake many colored parts into one indexed mesh. Templates are shared at build time.
+const forms = new Map();
+function form(key, factory) {
+  if (!forms.has(key)) forms.set(key, factory());
+  return forms.get(key);
+}
+const box = form('box', () => new T.BoxGeometry());
+const matrix = new T.Matrix4(), normalMatrix = new T.Matrix3(), pos = new T.Vector3();
+const norm = new T.Vector3(), color = new T.Color(), rotation = new T.Quaternion();
+const translation = new T.Vector3(), size = new T.Vector3(), euler = new T.Euler();
+export const surface = new T.MeshLambertMaterial({vertexColors: true, flatShading: true});
+
+export class Batch {
+  constructor(lowDetail = false) {
+    this.lowDetail=lowDetail;
+    this.positions = []; this.normals = []; this.colors = []; this.indices = [];
+  }
+  part(shape, x, y, z, w, h, d, tint, rx = 0, ry = 0, rz = 0) {
+    translation.set(x,y,z); size.set(w,h,d);
+    rotation.setFromEuler(euler.set(rx,ry,rz));
+    matrix.compose(translation, rotation, size); normalMatrix.getNormalMatrix(matrix);
+    const start = this.positions.length / 3;
+    const {position, normal} = shape.attributes;
+    color.set(tint);
+    for (let i = 0; i < position.count; i++) {
+      pos.fromBufferAttribute(position,i).applyMatrix4(matrix);
+      norm.fromBufferAttribute(normal,i).applyMatrix3(normalMatrix).normalize();
+      this.positions.push(pos.x,pos.y,pos.z);
+      this.normals.push(norm.x,norm.y,norm.z);
+      this.colors.push(color.r,color.g,color.b);
+    }
+    if (shape.index) {
+      for (const i of shape.index.array) this.indices.push(start+i);
+    } else {
+      for (let i=0;i<position.count;i++) this.indices.push(start+i);
+    }
+  }
+  box(...args) { this.part(box,...args); }
+  cylinder(x,y,z,top,bottom,height,tint,sides=10,rx=0,ry=0,rz=0) {
+    const key = 'c'+[top,bottom,sides].join('/');
+    const shape = form(key,()=>new T.CylinderGeometry(top,bottom,1,sides));
+    this.part(shape,x,y,z,1,height,1,tint,rx,ry,rz);
+  }
+  oval(x,y,z,w,h,d,tint,rx=0,ry=0,rz=0) {
+    const shape = this.lowDetail ? form('oval-low',()=>new T.SphereGeometry(.5,7,4)) : form('oval',()=>new T.SphereGeometry(.5,10,7));
+    this.part(shape,x,y,z,w,h,d,tint,rx,ry,rz);
+  }
+  dome(x,y,z,w,h,tint) {
+    const shape = form('dome',()=>new T.SphereGeometry(1,14,5,0,Math.PI*2,0,Math.PI/2));
+    this.part(shape,x,y,z,w,h,w,tint);
+  }
+  // Extruded semi-circular masonry band with an open center.
+  arch(x,y,z,inner,outer,depth,tint,ry=0) {
+    const shape = form('arch'+inner+'/'+outer,()=>{
+      const path = new T.Shape();
+      path.absarc(0,0,outer,0,Math.PI,false);
+      path.lineTo(-inner,0); path.absarc(0,0,inner,Math.PI,0,true); path.closePath();
+      const g = new T.ExtrudeGeometry(path,{depth:1,bevelEnabled:false,curveSegments:9});
+      return g.translate(0,0,-.5);
+    });
+    this.part(shape,x,y,z,1,1,depth,tint,0,ry);
+  }
+  mesh() {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3));
+    g.setAttribute('normal',new T.Float32BufferAttribute(this.normals,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(this.colors,3));
+    g.setIndex(this.indices); g.computeBoundingSphere();
+    return new T.Mesh(g,surface);
+  }
+}
+
+export function blobTexture() {
+  const canvas = document.createElement('canvas'); canvas.width=canvas.height=64;
+  const ctx=canvas.getContext('2d'), grad=ctx.createRadialGradient(32,32,2,32,32,32);
+  grad.addColorStop(0,'rgba(55,33,32,.68)'); grad.addColorStop(.5,'rgba(72,48,43,.4)');
+  grad.addColorStop(1,'rgba(72,48,43,0)'); ctx.fillStyle=grad; ctx.fillRect(0,0,64,64);
+  const tex=new T.CanvasTexture(canvas); tex.colorSpace=T.SRGBColorSpace; return tex;
+}
