@@ -43,6 +43,7 @@ function processEvents(){
   for(const e of state.events){
     if(e.type==='coin')audio.play('coin');if(e.type==='gate'&&e.correct)audio.play('gate');
     if(e.type==='gate-approach')speech.read(state.gate);
+    if(e.type==='magnet')toast('المغناطيس يجذب العملات',1400);
     if(e.type==='gate')toast(e.correct?'إجابة صحيحة':'المعنى الصحيح · '+e.correctMeaning);
     if(e.type==='map-arrival')toast(state.mapId==='viaduct'?'جسر القناطر':'سوق المدينة');
     if(e.type==='chest'){
@@ -75,11 +76,11 @@ function statLine(){
 function score(force=false){
   if(hintsOn && mode==='play' && !state.gate && state.elapsed>lastHint+4100 && noticeUntil<=state.elapsed){
     const e=state.entities.find(e=>e.kind==='obstacle'&&e.lane===state.lane&&e.z>7&&e.z<13&&!e.resolved);
-    if(e){const h=e.obstacleType==='train'?({sand:'اصعد على حمولة الرمل',deck:'اقفز إلى السطح الخشبي',closed:'غيّر الحارة'})[e.variant]:e.obstacleType==='low'?'اقفز فوق الحاجز':e.obstacleType==='wall'?'تجاوز العربة من الجانب':'تدحرج تحت العارضة';toast(h,680);lastHint=state.elapsed;}
+    if(e){const h=e.obstacleType==='train'?({sand:'اصعد على حمولة الرمل',deck:'اقفز إلى السطح الخشبي',closed:'غيّر الحارة',bus:'اصعد إلى سقف الباص من المنحدر',car:'اصعد من لوح السيارة'})[e.variant]:e.obstacleType==='low'?'اقفز فوق الحاجز':e.obstacleType==='wall'?'تجاوز العربة من الجانب':'تدحرج تحت العارضة';toast(h,680);lastHint=state.elapsed;}
   }
   if(lastHearts!==state.hearts){$('hearts').textContent='♥'.repeat(state.hearts)+'♡'.repeat(3-state.hearts);lastHearts=state.hearts;}
   const g=state.gate;
-  $('question').hidden=mode!=='play'||!g||g.resolved;
+  $('question').hidden=mode!=='play'||!g?.announced||g.resolved;
   if(g&&!g.resolved){
     const labels=$('answers').children;
     if(lastQuestion!==g.id){$('word').textContent=g.word;g.options.forEach((word,i)=>labels[i].textContent=word);lastQuestion=g.id;lastChoice=-1;}
@@ -167,6 +168,10 @@ $('example-next').onclick=()=>preview.next();$('example-close').onclick=closeHel
 $('vault-toggle').onclick=()=>{const el=$('vault');el.hidden=!el.hidden;if(!el.hidden)showVault();};
 $('exit').onclick=()=>{cancelAnimationFrame(frame);state=beginRound();show('ready');$('title').textContent='المدينة القديمة';$('context').textContent='Gate Runner';$('detail').textContent='اركض بين الأقواس واختر معاني الكلمات.';$('primary').firstChild.textContent='ابدأ الجري ';view.render(state,0,true,true);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});};
 quality.onchange=()=>{view?.setQuality(quality.value);resize();};
+function playerInput(key){
+  const accepted=action(state,key);
+  if(accepted && (key==='left'||key==='right'))audio.whoosh(key==='left'?-1:1);
+}
 const bindings={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',Space:'jump',KeyW:'jump',ArrowDown:'down',KeyS:'down'};
 addEventListener('keydown',e=>{
   if(e.target===quality || e.ctrlKey || e.metaKey || e.altKey)return;
@@ -178,7 +183,7 @@ addEventListener('keydown',e=>{
   }
   const movement=bindings[e.code];
   if(!movement || mode!=='play')return;
-  e.preventDefault();if(!e.repeat)action(state,movement);
+  e.preventDefault();if(!e.repeat)playerInput(movement);
 });
 canvas.addEventListener('pointerdown',e=>{
   if(mode!=='play'||!e.isPrimary || e.button!==0)return;
@@ -189,7 +194,7 @@ function swipe(e){
   const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
   const threshold=Math.max(9,Math.min(19,Math.min(canvas.clientWidth,canvas.clientHeight)*.033));
   if(Math.max(Math.abs(dx),Math.abs(dy))<threshold)return;
-  gesture=null;action(state,Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy<0?'jump':'down');
+  gesture=null;playerInput(Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy<0?'jump':'down');
 }
 canvas.addEventListener('pointermove',swipe);
 canvas.addEventListener('pointerup',e=>{swipe(e);if(gesture?.id===e.pointerId)gesture=null;});
@@ -206,7 +211,7 @@ try {
   show('ready');view.render(state,1/60,true,true);$('stats').hidden=!diagnostics;statLine();
   if(diagnostics){
     window.oldCityStats=()=>({...view.metrics(),fps,mode,meters:state.distance,x:state.x,lane:state.lane-1,y:state.y,
-      roll:state.roll,ground:state.ground,grounded:state.grounded,diving:state.diving,velocity:state.vy,turn:state.turn,
+      roll:state.roll,ground:state.ground,grounded:state.grounded,dizzy:state.elapsed<state.dizzyUntil,diving:state.diving,velocity:state.vy,turn:state.turn,
       surface:state.support?.variant||'stone',speed:state.speed,hearts:state.hearts,coins:state.coins,hit:state.hit,
       clock:state.elapsed,area:state.mapId,daylight:state.daylight,answers:state.answers.length,
       gate:state.gate?{at:state.gate.z,correct:state.gate.correctLane,locked:state.gate.entryLane!=null}:null,

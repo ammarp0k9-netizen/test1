@@ -1,7 +1,7 @@
 /* City 3D adaptation of js/runner-engine.js at 5514506. The prompt deck, gate locks, formation bag, map scheduler, hearts and chest stream retain the Gate Runner rules. */
-import { input, advanceBody, surfaceAt, poseAt, touchingLane, approachAllowed, addIntro, decorate, initializeBody } from './motion.js';
-const LANES = 3, MAX_HEARTS = 3, MAX_ENTITIES = 64, MAX_EVENTS = 16;
-const FAR = 112, SPAWN_Z = 96, GATE_SPAWN_Z = 64, BASE_SPEED = 14, MAX_SPEED = 32;
+import { input, advanceBody, advanceTraffic, surfaceAt, poseAt, touchingLane, approachAllowed, decorate, initializeBody, bodyClearance } from './motion.js';
+const LANES = 3, MAX_HEARTS = 3, MAX_ENTITIES = 128, MAX_EVENTS = 16;
+const FAR = 112, SPAWN_Z = 96, GATE_SPAWN_Z = 183, BASE_SPEED = 14, MAX_SPEED = 32;
 const NEAR = -15, VEHICLE_EXIT = 0;
 const TUNNEL_LENGTH = 42, LONG_TUNNEL_MIN = 240, MIN_ROW_MS = 780;
 const IMPACT_FREEZE_MS = 260, RECOVERY_START_MS = 140;
@@ -46,8 +46,8 @@ function createState(words, options = {}) {
     words: normalized, lane: 1, hearts: MAX_HEARTS, coins: 0,
     distance: 0, speed: BASE_SPEED, elapsed: 0, running: true, paused: false, over: false,
     action: 'run', actionStartedAt: 0, actionUntil: 0, invulnerableUntil: 0,
-    autoRecovery: options.autoRecovery !== false, impact: null, _sideBumpUntil: 0,
-    entities: [], gate: null, feedback: null, events: [],
+    autoRecovery: options.autoRecovery !== false, impact: null, dizzyUntil: 0, edgeBumps: [], _nextTrafficRow: 1,
+    entities: [], gate: null, feedback: null, events: [], magnetUntil:0, _nextMagnet:Infinity,
     _random: rng, _gateLanes: [], _lastGateLane: -1, _queuedAction: null, _formationBag: [], _tunnelLengths: [],
     _promptDeck: [], _lastPrompt: '', _playedPromptCycle: false, _orderedPrompts: options.orderedPrompts === true,
     jumpOrigin: 0, fallOrigin: 0,
@@ -89,6 +89,11 @@ function maybeMapTunnel(state) {
 function usable(state) { return state.running && !state.paused && !state.over; }
 function move(state,lane) {
   if (!usable(state) || gateEntryLocked(state) || state.impact && state.elapsed<state.impact.freezeUntil) return false;
+  if(state.noseDodge)return false;
+  if(lane<0||lane>=LANES){
+    if(state.edgeBumps.length<2)state.edgeBumps.push(Math.sign(lane-state.lane));
+    return false;
+  }
   const next=clamp(Math.round(lane),0,2);
   return input(state,next);
 }
@@ -231,32 +236,25 @@ function maybeGate(state) {
   const data = createWordGate(state);
   const gate = data && allocate(state, data);
   if (!gate) return;
-  // The scheduler drains obstacle rows before a reading gate. This guard also
-  // protects restored/debug states from placing an obstacle in the read zone.
-  for (let index = state.entities.length - 1; index >= 0; index--) {
-    const entity = state.entities[index];
-    if ((entity.kind === 'obstacle' || entity.kind==='coin') && entity.z > 0) retire(state,index);
-  }
+  // Schedule beyond the far clip and all queued traffic. The runner reaches
+  // existing pickups normally; the approach needs no teardown of live rows.
   state.gate = gate;
   if (state._mapTime >= Math.max(MAP_INTERVAL_MIN, state._nextMapAt - MAP_MERGE_WINDOW_MS) && random(state) < .65) {
     gate.destination = nextMap(state);
     gate.length = Math.max(gate.length, MAP_TUNNEL_LENGTH);
   }
   prepareGateBarriers(state, gate);
-  if (gate.length >= LONG_TUNNEL_MIN) {
-    state._escapeLane = gate.correctLane;
-    spawnRow(state, gate.z + 48);
-    spawnRow(state, gate.z + 80);
-  }
+  const firstRow=gate.z+(gate.length<80?gate.length+9:44);
+  state._escapeLane=gate.correctLane;
+  spawnRow(state,firstRow);
+  spawnRow(state,firstRow+29);
   state._nextGateAt = state.elapsed + 30000 + random(state) * 18000;
-  emit(state, { type: 'gate-approach', id: gate.id, word: gate.word });
 }
 function spawnRow(state, seededZ = null) {
   const seeded = Number.isFinite(seededZ);
   if (!seeded && (state.elapsed < state._nextRowAt || state.elapsed < state._safeUntil)) return;
-  const reading = state.gate && !state.gate.resolved && !seeded;
+  const reading = state.gate && !state.gate.resolved && state.gate.z<SPAWN_Z+53 && !seeded;
   if(reading)return;
-  const clearance = SPAWN_Z / state.speed * 1000 + 350;
   // Do not queue hidden hazards behind the reading veil: returning to full
   // speed would compress their spacing and reveal them too close together.
   const spawnZ = seeded ? seededZ : SPAWN_Z;
@@ -265,24 +263,25 @@ function spawnRow(state, seededZ = null) {
   // complete ramp and roof. Reserve that space while the approach moves in.
   const intersectsTravel = passage?.kind === 'passage' && spawnZ + MAX_VEHICLE_LENGTH + VEHICLE_EXIT >= passage.z && spawnZ <= passage.z + passage.length;
   const insideTunnel = passage && spawnZ >= passage.z && spawnZ <= passage.z + passage.length;
-  const tunnelSafe = !insideTunnel || passage.length >= LONG_TUNNEL_MIN && spawnZ - passage.z >= 40;
-  const nextGateIn = Math.max(state._nextGateAt - state.elapsed, TUNNEL_GAP_MS - state._outdoorSinceTunnel);
-  const draining = reading || intersectsTravel || !tunnelSafe || !seeded && !passage && hasGateWords(state) && nextGateIn < clearance;
+  const tunnelSafe = !insideTunnel || spawnZ-passage.z>=28 && passage.z+passage.length-spawnZ>=12;
+  const draining = !tunnelSafe;
   const escapeOptions = [0, 1, 2].filter(lane => Math.abs(lane - state._escapeLane) <= 1 && (lane === state._escapeLane || !state.entities.some(item => item.kind === 'obstacle' && item.lane === lane && sideOccupied(item, item.z - spawnZ))));
   const reachable=escapeOptions.filter(lane=>approachAllowed(state,lane,spawnZ));
   if(!reachable.length){if(!seeded)state._nextRowAt=state.elapsed+100;return;}
-  const escape = choose(state,reachable);
+  const pairedRoute=seeded?null:state._pairedRoute;
+  const escape=pairedRoute!=null && reachable.includes(pairedRoute)?pairedRoute:choose(state,reachable);
   const blocked = [0, 1, 2].filter(lane => lane !== escape);
   if (random(state) > .5) blocked.reverse();
   const difficulty = clamp((state.distance - 180) / 1600, 0, 1);
-  const fullRow = state.distance > 240 && random(state) < .15 + difficulty * .5;
-  const obstacleCount = fullRow ? 3 : state.distance > 120 && random(state) < .6 + difficulty * .35 ? 2 : 1;
+  const fullRow = state.distance > 240 && random(state) < .14 + difficulty * .24;
+  const obstacleCount = fullRow ? 3 : random(state)<.84+difficulty*.11 ? 2 : 1;
   if (fullRow) blocked.push(escape);
   if (state._pool.length < 22) return;
   const row = ++state._row;
   let layout = [null, null, null], route = escape;
-  const occupiedByTruck = lane => state.entities.some(item => item.obstacleType === 'train' && item.lane === lane && item.z > -(item.length + VEHICLE_EXIT));
-  if (!draining && state.distance > 160 && random(state) < .28 + difficulty * .12 && !state.entities.some(item => item.obstacleType === 'train' && item.z > -(item.length + VEHICLE_EXIT))) {
+  const occupiedByTruck = lane => !approachAllowed(state,lane,spawnZ);
+  const trafficDue = !draining && !insideTunnel && !intersectsTravel && row>=state._nextTrafficRow;
+  if (trafficDue) {
     if (!state._formationBag.length) {
       state._formationBag = FORMATIONS.map((_, index) => index).filter(index => state.distance > 500 || index < 8);
       for (let i = state._formationBag.length - 1; i > 0; i--) {
@@ -305,12 +304,16 @@ function spawnRow(state, seededZ = null) {
       layout[lane] = lane === escape ? choose(state, ['low', 'overhead', 'duckwall']) : choose(state, ['low', 'overhead', 'wall', 'duckwall']);
     }
   }
+  if(pairedRoute!=null)layout[route]=null;
   for (let lane = 0; lane < LANES; lane++) {
     const type = layout[lane];
     if (!type || occupiedByTruck(lane)) continue;
-    const z = spawnZ + (type === 'train' && random(state) < .5 ? lane * 4 : 0);
+    const z = spawnZ;
+    const end=z+(type==='train'?15:.55);
+    if(state.entities.some(e=>(e.kind==='obstacle'||e.kind==='magnet'||e.kind==='chest') && e.lane===lane && e.z<end+1.4 && e.z+(e.length||.55)>z-1.4))continue;
     const obstacle=allocate(state, { kind: 'obstacle', obstacleType: type, length: type === 'train' ? MAX_VEHICLE_LENGTH : 0, lane, z, row, safeRoute: lane === route, routeLane: route, tunnelId: insideTunnel ? passage.id : null });
-    if (type==='train' && obstacle && obstacle.variant!=='closed') for(const offset of [.16,.35,.54,.73,.91]){
+    if(type==='train' && obstacle)state._nextTrafficRow=row+2+Math.floor(random(state)*2);
+    if (type==='train' && obstacle && obstacle.variant!=='closed' && (obstacle.safeRoute || random(state)<.78)) for(const offset of [.16,.35,.54,.73,.91]){
       const rel=obstacle.length*offset;
       allocate(state,{kind:'coin',lane,z:z+rel,height:(surfaceAt(obstacle,rel)+.65)/1.65,row,velocity:obstacle.velocity,carrier:obstacle.id});
     }
@@ -323,7 +326,25 @@ function spawnRow(state, seededZ = null) {
     for(const offset of [1,3.35,5.7,8.05])allocate(state,{kind:'coin',lane:escape,z:spawnZ+offset,row});
   }
   if (!draining) state._escapeLane = escape;
-  if (!seeded) state._nextRowAt = state.elapsed + Math.max(MIN_ROW_MS, 1150 - difficulty * 370) + random(state) * 160;
+  if (!seeded) {
+    // Keep ordinary rows readable at top speed; occasional paired rows have
+    // a shorter physical gap and retain the same escape lane.
+    const paired=difficulty>.35 && row%7===0 && !layout[route];
+    state._nextRowAt=state.elapsed+(paired?Math.max(520,8500/state.speed):Math.max(MIN_ROW_MS,960-difficulty*160))+random(state)*90;
+    state._pairedRoute=paired?route:null;
+  }
+}
+function maybeMagnet(s){
+  if(s.distance<s._nextMagnet || s.gate || s.mapTunnel || s._pool.length<10 || s._magnetRow===s._row)return;
+  s._magnetRow=s._row;
+  const z=SPAWN_Z-6;
+  const lanes=[s._escapeLane,(s._escapeLane+1)%3,(s._escapeLane+2)%3];
+  const lane=lanes.find(l=>approachAllowed(s,l,z) && !s.entities.some(e=>e.lane===l &&
+    ['obstacle','chest'].includes(e.kind) && e.z<z+6 && e.z+(e.length||0)>z-8));
+  if(lane==null)return;
+  allocate(s,{kind:'magnet',lane,z});
+  s._magnetSeed=(Math.imul(s._magnetSeed,1664525)+1013904223)>>>0;
+  s._nextMagnet=s.distance+490+270*s._magnetSeed/4294967296;
 }
 function maybeChest(state) {
   if (!state.chestsEnabled || state.chestCount >= 2 || state.distance < state._nextChestDistance || state.gate || state.mapTunnel || state._pool.length < 8 || state._chestRow === state._row) return;
@@ -360,6 +381,16 @@ function damage(state, at, cause, obstacle) {
   if (!state.hearts) { state.over = true; state.running = false; emit(state, { type: 'over' }); }
   return true;
 }
+// Distinct side contacts share one grace window, including building edges.
+function sideContact(state,direction){
+  if(state.over || state.elapsed<state.invulnerableUntil)return;
+  const repeat=state.elapsed<state.dizzyUntil;
+  if(repeat)damage(state,state.elapsed,'side');
+  state.dizzyUntil=repeat?0:state.elapsed+1450;
+  state.starsUntil=state.elapsed+2600;
+  state.impact={kind:'side',direction,startedAt:state.elapsed,freezeUntil:state.elapsed-1,endAt:state.elapsed+470,applied:true};
+  emit(state,{type:'side-bump',repeat});
+}
 function cross(state, entity, at) {
   entity.resolved = true;
   if (entity.kind === 'gate') {
@@ -368,17 +399,19 @@ function cross(state, entity, at) {
     state.feedback = { correct, correctMeaning: entity.correctMeaning, chosenLane: state.lane, until: state.elapsed + 1200 };
     state._safeUntil = state.elapsed + 1200;
     emit(state, { type: 'gate', correct, word: entity.word, correctMeaning: entity.correctMeaning, chosenLane: state.lane });
+  } else if(entity.kind==='magnet' && touchingLane(state,entity,.76) && state.y<1.95){
+    entity.collected=true;state.magnetUntil=state.elapsed+6500;emit(state,{type:'magnet'});
   } else if (touchingLane(state,entity,.56) && entity.kind === 'chest') {
     const pose = getPose(state, at);
     if (pose.feet <= .5 && pose.top >= .18) {
       entity.collected = true;
       emit(state, { type: 'chest', id: entity.id, kind: entity.chestKind, pickupIndex: entity.pickupIndex, distance: Math.floor(state.distance) });
     }
-  } else if (touchingLane(state,entity,.60) && entity.kind === 'coin') {
+  } else if (entity.kind==='coin' && (entity.pulling || touchingLane(state,entity,.60))) {
     const pose = getPose(state, at), height = entity.height ?? .44;
     const reachable = !entity.requires || entity.requires === 'jump' && pose.feet >= .37 || entity.requires === 'slide' && pose.top <= .6;
-    if (reachable && pose.feet <= height + .12 && pose.top >= height - .12) {
-      entity.collected = true;
+    if (entity.pulling || reachable && pose.feet <= height + .12 && pose.top >= height - .12) {
+      entity.collected = true;entity.pickedAt=state.elapsed;entity.pickX=entity.pulling?state.x:(entity.lane-1)*2.24;entity.pickY=entity.pulling?state.y+.92:height*1.65;
       state.coins++; emit(state, { type: 'coin', id: entity.id, amount: 1, total: state.coins });
     }
   } else if (entity.kind === 'obstacle' && (entity.gateBarrier ? entity.lane===state.gate?.entryLane : touchingLane(state,entity,1.01))) {
@@ -386,7 +419,26 @@ function cross(state, entity, at) {
     if (entity.gateBarrier) {
       if (state.gate?.id === entity.gateId) state.gate.entryReleased = true;
       damage(state, at, 'wall', entity);
-    } else if (entity.obstacleType==='train' ? entity.variant==='closed' || state.y+.09<surfaceAt(entity,.01) : !clearsObstacle(entity.obstacleType, pose)) damage(state, at, entity.obstacleType, entity);
+    } else if(entity.id===state.sideBlock && entity.lastBumpIntent===state.moveIntent){
+      return;
+    } else if (entity.obstacleType==='train' ? entity.variant==='closed' || state.y+.09<surfaceAt(entity,.01) : !clearsObstacle(entity.obstacleType, pose)) {
+      const offset=state.x-(entity.lane-1)*2.24;
+      const side=Math.sign(state.lane-entity.lane), moveAge=state.elapsed-state.lastMoveAt;
+      const leaving=side!==0 && Math.sign(state.vx)===side && offset*side>=0 &&
+        moveAge<210 && (Math.abs(offset)>.32 || moveAge<70 && Math.abs(state.vx)>2) && lanePathOpen(state,state.lane) &&
+        !state.entities.some(e=>e.kind==='obstacle' && e.lane===state.lane && e.z>0 && e.z<state.speed*.23);
+      if(leaving){
+        const correction=.42-entity.z;
+        for(const e of state.entities)e.z+=correction;
+        if(state.mapTunnel)state.mapTunnel.z+=correction;
+        state.distance=Math.max(0,state.distance-correction);
+        state.noseDodge=entity;state.noseDodgeUntil=state.elapsed+165;sideContact(state,-side);
+      }else if(Math.abs(offset)>.73 && Math.abs(state.vx)>1){
+        const side=Math.sign(offset);
+        state.x=(entity.lane-1)*2.24+side*(bodyClearance(entity)+.002);state.vx=0;state.lane=clamp(entity.lane+side,0,2);
+        state.sideBlock=entity.id;entity.lastBumpIntent=state.moveIntent;sideContact(state,-side);
+      }else damage(state,at,entity.obstacleType,entity);
+    }
   }
 }
 function update(state, dtMs) {
@@ -396,6 +448,9 @@ function update(state, dtMs) {
   const before = state.elapsed;
   state.elapsed += dt;
   if (state.feedback && state.elapsed >= state.feedback.until) state.feedback = null;
+  for(const direction of state.edgeBumps)sideContact(state,direction);
+  state.edgeBumps.length=0;
+  if(state.over)return state;
   const impact = state.impact;
   if (impact) {
     if (!impact.applied && state.elapsed >= impact.recoverAt) {
@@ -415,14 +470,27 @@ function update(state, dtMs) {
     maybeMapTunnel(state);
   }
   const desired = Math.min(MAX_SPEED, BASE_SPEED + state.distance / 70);
-  state.speed = state.gate && !state.gate.resolved ? 12 : desired;
+  const recovery=impact?.kind==='side'?clamp((state.elapsed-impact.startedAt)/470,0,1):1;
+  const activeGate=state.gate && !state.gate.resolved?state.gate:null;
+  if(activeGate && activeGate.z<65 && !activeGate.announced){
+    activeGate.announced=true;emit(state,{type:'gate-approach',id:activeGate.id,word:activeGate.word});
+  }
+  const readingSpeed=activeGate?12+(desired-12)*clamp((activeGate.z-47)/20,0,1):desired;
+  state.speed=readingSpeed*(.70+.30*recovery);
   const movingDt = impact ? Math.min(dt, Math.max(0, state.elapsed - impact.freezeUntil)) : dt;
+  advanceTraffic(state,movingDt/1000);
   const carry=state.support?.velocity || 0;
-  const travelled = (state.speed+carry) * movingDt / 1000;
+  let travelled = (state.speed+carry) * movingDt / 1000;
+  if(state.noseDodge){
+    const edge=state.noseDodge;
+    if(!touchingLane(state,edge,bodyClearance(edge)+.02))state.noseDodge=null;
+    else if(state.elapsed>=state.noseDodgeUntil){state.noseDodge=null;damage(state,state.elapsed,edge.obstacleType,edge);return state;}
+    else travelled=Math.min(travelled,Math.max(0,edge.z-.40)+(edge.velocity||0)*movingDt/1000);
+  }
   state.distance += travelled;
   if (state.mapTunnel) state.mapTunnel.z -= travelled;
   for (const entity of state.entities) entity.z -= travelled-(entity.velocity||0)*movingDt/1000;
-  advanceBody(state,movingDt/1000);
+  advanceBody(state,movingDt/1000,sideContact);
   const passage = state.gate;
   if (passage && !passage.entryReleased) {
     gateEntryLocked(state);
@@ -430,9 +498,11 @@ function update(state, dtMs) {
   }
   for (const entity of state.entities) {
     const relativeStep=travelled-(entity.velocity||0)*movingDt/1000;
+    if(entity.kind==='coin' && !entity.resolved && entity.z>=0 && entity.z<7 &&
+      state.elapsed<state.magnetUntil && (!activeGate || entity.z<activeGate.z))entity.pulling=true;
     const oldZ = entity.z + relativeStep;
     if (!entity.resolved && oldZ > 0 && entity.z <= 0) cross(state, entity, before + dt * oldZ / relativeStep);
-    if (state.over || state.impact && state.elapsed <= state.impact.freezeUntil) break;
+    if (state.over || state.noseDodge===entity || state.impact && state.elapsed <= state.impact.freezeUntil) break;
   }
   const tunnel = state.gate || state.mapTunnel;
   if (tunnel) {
@@ -463,6 +533,7 @@ function update(state, dtMs) {
 
   if (!state.over) spawnRow(state);
   if (!state.over) maybeChest(state);
+  if (!state.over) maybeMagnet(state);
   return state;
 }
 
@@ -471,7 +542,14 @@ export function newRound(words,options={}) {
   initializeBody(state,options.tuning);
   configureMaps(state,'market',['market','viaduct']);
   configureChests(state,true,Math.floor(state._random()*4294967296));
-  addIntro(state, data=>allocate(state,data));
+  state._magnetSeed=state.chestSeed^0xbc63fa2d;
+  state._nextMagnet=190+190*(state._magnetSeed>>>0)/4294967296;
+  // Seed the visible street with the same shuffled formations as the ongoing run.
+  state.vehicleCount=0;state.nextRoadVehicle=random(state)<.5?'car':'bus';
+  const first=17+random(state)*4;
+  for(let z=5;z<first-4;z+=3)allocate(state,{kind:'coin',lane:1,z,row:0});
+  for(let z=first;z<86;z+=15+random(state)*4)spawnRow(state,z);
+  state._nextRowAt=200;
   return state;
 }
 export {update,move,perform,getPose,createWordGate,normalizeWords,configureChests,gateEntryLocked};

@@ -11,6 +11,7 @@ function crate(b,x,y,z,w,h,d){
     b.box(x,y+side*h*.41,z+d*.51,w+.02,.07,.07,'#d6a868');
   }
   b.box(x,y,z+d*.54,.078,Math.hypot(w*.76,h*.74),.05,cream,0,0,-Math.atan2(w,h));
+  for(const f of [-.22,.20])b.panel(x+f*w,y,z+d*.505,.019,h*.70,'#845d42');
 }
 function barrier(b){
   for(const s of [-1,1]){
@@ -20,6 +21,11 @@ function barrier(b){
   b.box(0,.56,0,1.72,.49,.18,'#ac503d');
   b.box(0,.81,0,1.78,.065,.25,cream);
   for(const x of [-.60,-.2,.2,.6])b.box(x,.55,.098,.15,.44,.028,cream,0,0,-.38);
+  b.panel(0,.357,.096,1.65,.042,'#783f33');
+  for(const side of [-1,1]){
+    b.panel(side*.76,.73,.103,.072,.06,'#e6ba75');
+    b.panel(side*.68,.23,.101,.12,.055,'#e4c99a');
+  }
 }
 function truck(b){
   const enamel='#437c7c', steel='#394e53';
@@ -68,17 +74,18 @@ function cart(b){
   b.box(0,.7,.92,1.4,.28,.08,wood);
 }
 function awning(b){
+  const enamel='#376b70',edge='#d9ad64';
   for(const s of [-1,1]){
-    b.box(s*.97,.91,0,.12,1.82,.16,beam);
-    b.box(s*.97,.10,0,.24,.2,.54,wood);
+    b.box(s*.92,1.43,0,.13,2.86,.20,enamel);
+    b.box(s*.92,.09,0,.29,.18,.55,beam);
   }
-  b.box(0,1.83,0,2.09,.14,.51,beam);
-  for(let i=0;i<7;i++){
-    const x=(i-3)*.286,t=i%2?'#e7b178':'#ac5945';
-    b.box(x,1.50,0,.29,.71,.39,t);
-    b.box(x,1.14,.026,.29,.10,.42,cream);
+  b.box(0,1.99,0,1.98,2.02,.32,enamel);
+  b.box(0,1.98,.169,1.69,1.69,.05,'#f1d7aa');
+  for(const y of [1.74,2.20])for(const side of [-1,1]){
+    b.box(side*.25,y,.211,.65,.18,.036,'#934331',0,0,side*.52);
   }
-  for(const s of [-1,1])b.box(s*.115,1.48,.217,.06,.34,.042,'#fff2c5',0,0,-s*.72);
+  for(const y of [1.03,2.94])b.box(0,y,.18,2.04,.105,.08,edge);
+  for(const side of [-1,1])for(const y of [1.23,2.73])b.cylinder(side*.79,y,.218,.089,.089,.035,edge,8,Math.PI/2);
 }
 function coin(b){
   b.cylinder(0,0,0,.209,.209,.076,'#ae7529',10,Math.PI/2);

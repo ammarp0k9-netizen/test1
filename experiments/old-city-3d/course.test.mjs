@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fresh,step,action} from './course.js';
-import {tunes,STEP,LANE,surfaceAt} from './motion.js';
+import {tunes,STEP,LANE,surfaceAt,vehicleKind} from './motion.js';
 import {steer,observation} from './test-driver.mjs';
 import {sandboxVault} from './demo-vault.js';
 import {exampleRound} from './recovery-preview.js';
 import {explorer} from './explorer.js';
+import {Vector3} from './vendor/three.module.min.js';
 
 const seeded=n=>()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
 function blank(extra={}){const s=fresh({random:seeded(7),...extra});s.entities.length=0;s._nextRowAt=Infinity;return s;}
@@ -69,13 +70,124 @@ test('sampled long routes preserve state, exercise scheduled gates, region chang
   for(let i=0;i<120*195&&!s.over;i++){
    if(i%3===0){const key=steer(observation(s));if(key)action(s,key);}
    step(s,STEP);areas.add(s.mapId);night||=s.daylight<.15;
-   assert.equal(s._pool.length+s.entities.length,64);assert.ok(Number.isFinite(s.y)&&s.y>=0);
+   assert.equal(s._pool.length+s.entities.length,128);assert.ok(Number.isFinite(s.y)&&s.y>=0);
    if(s.support)seen.add(s.support.variant);
   }
   assert.ok(s.distance>4400);assert.ok(s.answers.length>=3);assert.ok(s.answers.every(e=>e.correct));
-  assert.equal(areas.size,2);assert.ok(night&&seen.has('sand'));if(s.hearts===3)clean++;
+  assert.equal(areas.size,2);assert.ok(night&&['bus','car','sand'].some(k=>seen.has(k)));if(s.hearts===3)clean++;
  }
  assert.ok(clean>=4);
+});
+test('opening rows vary, with visible traffic, different clear lanes and reachable moving roof pickups',()=>{
+ const layouts=new Set(),vehicles=new Set(),openingLanes=new Set();
+ for(let seed=1;seed<=48;seed++){
+   const s=fresh({random:seeded(seed)}),obs=s.entities.filter(e=>e.kind==='obstacle');
+   layouts.add(obs.map(e=>[e.lane,e.obstacleType,e.variant||''].join('/')).join(','));
+   assert.ok(obs.filter(e=>e.z<86).length>=5);
+   const first=obs.find(e=>e.row===1&&e.obstacleType==='train');
+   assert.ok(first&&first.z>=17&&first.z<=21);openingLanes.add(first.lane);
+   for(const e of obs.filter(e=>['bus','car'].includes(e.variant))){
+     vehicles.add(e.variant);assert.ok(e.velocity>0);assert.equal(surfaceAt(e,0),0);
+     for(const c of s.entities.filter(c=>c.carrier===e.id)){
+       assert.equal(c.velocity,e.velocity);assert.ok(Math.abs(c.height*1.65-surfaceAt(e,c.z-e.z)-.65)<1e-7);
+     }
+   }
+ }
+ assert.ok(layouts.size>40);assert.equal(openingLanes.size,3);assert.equal(vehicles.size,2);
+ for(const variant of ['bus','car']){
+   const s=blank(),e=truck(s,1,1,variant,3.6);e.length=vehicleKind[variant].length;
+   s.entities.push({id:5,kind:'coin',lane:1,z:e.z+e.length*.7,velocity:e.velocity,height:(vehicleKind[variant].height+.65)/1.65});
+   let roof=false;for(let i=0;i<205;i++){step(s,STEP);if(s.support===e&&s.y>=vehicleKind[variant].height-.001)roof=true;}
+   assert.ok(roof);assert.equal(s.hearts,3);assert.equal(s.coins,1);
+ }
+});
+test('edge and vehicle grazes share a timed warning, with one loss for a second distinct bump',()=>{
+ for(const dir of ['left','right']){
+   const s=blank();action(s,dir);advance(s,.24);action(s,dir);step(s,STEP);
+   assert.equal(s.hearts,3);assert.ok(s.elapsed<s.dizzyUntil && s.speed<12);
+   advance(s,.30);assert.ok(s.speed>12);action(s,dir);step(s,STEP);assert.equal(s.hearts,2);
+   advance(s,1.65);action(s,dir);step(s,STEP);assert.equal(s.hearts,2);
+   advance(s,1.65);action(s,dir);step(s,STEP);assert.equal(s.hearts,2);
+ }
+ const s=blank(),car=truck(s,2,-.3,'closed');car.length=15;
+ action(s,'right');advance(s,.18);assert.equal(s.hearts,3);
+ advance(s,.12);assert.equal(s.hearts,3);action(s,'right');advance(s,.18);
+ assert.equal(s.hearts,2);advance(s,.25);assert.equal(s.hearts,2);
+ const mixed=blank();mixed.lane=0;mixed.x=-LANE;action(mixed,'left');step(mixed,STEP);
+ truck(mixed,1,-1,'closed');action(mixed,'right');advance(mixed,.2);assert.equal(mixed.hearts,2);
+ const last=blank();last.hearts=1;last.lane=0;last.x=-LANE;
+ action(last,'left');step(last,STEP);action(last,'left');step(last,STEP);
+ assert.ok(last.over&&last.hit==='side');
+});
+test('a moving bus slows behind a barrier and its roof coins keep the same offset',()=>{
+ const s=blank(),bus=truck(s,2,18,'bus',4.5);Object.assign(bus,{cruise:4.5,length:15,wheelTravel:0});
+ const wall={kind:'obstacle',id:202,lane:2,z:35,obstacleType:'wall'};
+ const coin={kind:'coin',id:203,lane:2,z:28,carrier:bus.id,height:1.7,velocity:4.5};
+ s.entities.push(wall,coin);
+ for(let i=0;i<180;i++){
+   step(s,STEP);assert.ok(wall.z-bus.z-bus.length>=1.29);
+   assert.equal(coin.velocity,bus.velocity);assert.ok(Math.abs(coin.z-bus.z-10)<1e-7);
+ }
+ assert.ok(bus.velocity<.2 && bus.wheelTravel>0);
+});
+test('grounded stride places a boot on the street and a collected coin remains available for its glow',()=>{
+ const s=blank(),h=explorer({skin:'#d8a579',legs:'#173d51'});
+ s.entities.push({id:412,kind:'coin',lane:1,z:.5});
+ for(let i=0;i<60;i++){
+   step(s,STEP);h.pose(s,STEP);
+   assert.ok(Math.abs(Math.min(...h.contacts.map(p=>p.y))-s.y)<.013);
+ }
+ assert.equal(s.coins,1);const c=s.entities.find(e=>e.id===412);
+ assert.ok(c.collected&&c.pickedAt>0&&Number.isFinite(c.pickY));
+});
+test('street takeoff cannot mount a long flank; a parallel roof is a valid origin',()=>{
+ for(const variant of ['bus','sand']){
+   const s=blank();action(s,'jump');advance(s,.24);
+   const target=truck(s,2,-5.3,variant);target.length=15;action(s,'right');
+   for(let i=0;i<30;i++){step(s,STEP);assert.notEqual(s.support,target);assert.ok(LANE-s.x>=1.33);}
+   assert.equal(s.hearts,3);assert.ok(s.starsUntil-s.elapsed>2000);
+ }
+ const roof=blank(),from=truck(roof,1,-5,'sand'),to=truck(roof,2,-5,'sand');
+ Object.assign(roof,{support:from,ground:1.55,y:1.55});action(roof,'right');advance(roof,.21);
+ assert.equal(roof.support,to);assert.equal(roof.hearts,3);
+});
+test('a committed last-instant exit grazes a truck; blocked exits and straight hits cost a heart',()=>{
+ for(const open of [true,false]){
+   const s=blank();truck(s,1,.31,'closed');if(!open)truck(s,2,-2,'closed');action(s,'right');advance(s,.24);
+   assert.equal(s.hearts,open?3:2);
+   if(open){assert.equal(s.lane,2);assert.ok(s.x>2 && !s.noseDodge && s.starsUntil>s.elapsed);}
+ }
+ const s=blank();truck(s,1,.2,'closed');advance(s,.2);assert.equal(s.hearts,2);
+});
+test('skinned runner stays outside the truck side during the stumble pose',()=>{
+ const h=explorer({skin:'#d8a579',legs:'#173d51'}),mesh=h.root.children[0],p=new Vector3(),s=blank();
+ truck(s,2,-1,'closed').length=18;action(s,'right');
+ for(let i=0;i<54;i++){
+   step(s,STEP);h.pose(s,STEP);if(i%3)continue;h.root.updateMatrixWorld(true);
+   for(let k=0;k<mesh.geometry.attributes.position.count;k++){
+     mesh.getVertexPosition(k,p).applyMatrix4(mesh.matrixWorld);
+     assert.ok(p.x<LANE-.94,'body overlaps vehicle side at '+s.elapsed+' ms');
+   }
+ }
+});
+test('distant gate preserves all previously visible coins and roof carriers',()=>{
+ const s=fresh({random:seeded(8)});s._nextGateAt=0;
+ const items=s.entities.map(e=>[e,e.id]);step(s,STEP);
+ assert.ok(s.gate.z>160 && !s.gate.announced && s.speed>13);
+ assert.ok(items.every(([e,id])=>s.entities.includes(e)&&e.id===id));
+ const shift=s.gate.z-62;for(const e of s.entities)e.z-=shift;
+ step(s,STEP);assert.ok(s.gate.announced);
+});
+test('magnet is spaced, collects each nearby coin once, respects the gate, and expires',()=>{
+ const s=blank();s._nextMagnet=0;step(s,STEP);const m=s.entities.find(e=>e.kind==='magnet');assert.ok(m);
+ assert.ok(s._nextMagnet-s.distance>=490);m.z=.05;s.lane=m.lane;s.x=(m.lane-1)*LANE;step(s,STEP);
+ assert.ok(s.magnetUntil>s.elapsed+6400);
+ const coin=(id,z)=>({id,z,kind:'coin',lane:(s.lane+1)%3,height:1.8,requires:'jump'});
+ const cash=coin(501,2);s.entities.push(cash);advance(s,.27);
+ assert.ok(cash.collected);assert.equal(s.coins,1);advance(s,.12);assert.equal(s.coins,1);
+ const gated=coin(502,5);s.entities.push(gated);s._nextGateAt=0;step(s,STEP);
+ s.gate.z=3;gated.pulling=false;step(s,STEP);assert.ok(!gated.pulling);
+ const expired=blank();expired.magnetUntil=1;expired.entities.push(coin(503,.04));step(expired,STEP);assert.equal(expired.coins,0);
 });
 test('vault uses canonical waiting, capacity and duplicate receipts in a separate store',()=>{
  const store=new Map(),v=sandboxVault({getItem:k=>store.get(k),setItem:(k,x)=>store.set(k,x)});

@@ -1,16 +1,17 @@
 import * as T from './vendor/three.module.min.js';
-import {surface,blobTexture,nightUniform} from './geometry.js';
+import {surface,blobTexture,pickupLightTexture,nightUniform} from './geometry.js';
 import {BLOCK,cityBlock,skyline} from './city.js';
 import {explorer} from './explorer.js';
 import {propGeometry} from './props.js';
 import {streetShade} from './sunlight.js';
 import {LANE,UNIT} from './motion.js';
 import {trafficGeometry} from './traffic.js';
+import {harbour} from './harbour.js';
 
 export const levels={
-  turbo:{dpr:.84,pixels:480000,far:61,detail:false},
-  stable:{dpr:1.08,pixels:850000,far:79,detail:true},
-  ultra:{dpr:1.6,pixels:1850000,far:104,detail:true}
+  turbo:{dpr:.84,pixels:480000,far:61,detail:0},
+  stable:{dpr:1.08,pixels:850000,far:79,detail:1},
+  ultra:{dpr:1.6,pixels:1850000,far:104,detail:2}
 };
 export function createView(canvas,palette,quality) {
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:matchMedia('(pointer:fine)').matches,powerPreference:'high-performance'});
@@ -30,6 +31,7 @@ export function createView(canvas,palette,quality) {
   distanceLayer.material=new T.MeshBasicMaterial({vertexColors:true,fog:false});scene.add(distanceLayer);
   const floor=new T.Mesh(new T.PlaneGeometry(220,160).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xe6bf9b}));
   floor.position.set(0,-7.79,-73);scene.add(floor);
+  const sea=harbour();scene.add(sea.mesh);
   const shade=streetShade();scene.add(shade.mesh);
   const hero=explorer(palette);scene.add(hero.root);
   const blobs=new T.MeshBasicMaterial({map:blobTexture(),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
@@ -38,12 +40,19 @@ export function createView(canvas,palette,quality) {
   const shadowBatch=new T.InstancedMesh(shadowPlane,blobs,48);
   shadowBatch.frustumCulled=false;scene.add(shadowBatch);
   const pools={};
+  const gold=new T.MeshPhongMaterial({vertexColors:true,emissive:0x482800,specular:0xffe59a,shininess:55});
+  const treasure=new T.MeshPhongMaterial({vertexColors:true,emissive:0x24122c,specular:0xffdbfb,shininess:30});
+  const enamel=new T.MeshPhongMaterial({vertexColors:true,emissive:0x370509,specular:0xffd7d9,shininess:42});
+  const glowColors={chest:new T.Color(0xcf83ff),magnet:new T.Color(0xff2936)};
   const baseProps=['barrier','truck','awning','coin','cart'];
-  for(const kind of [...baseProps,'sand','deck','van','wheel','chest','punishment','crossbar','portal','tunnel','dust','star']){
-    const mesh=new T.InstancedMesh(baseProps.includes(kind)?propGeometry(kind):trafficGeometry(kind),surface,kind==="wheel"?192:64);
+  for(const kind of [...baseProps,'sand','deck','bus','car','van','wheel','chest','magnet','punishment','crossbar','portal','tunnel','dust','star']){
+    const material=kind==='coin'?gold:kind==='chest'?treasure:kind==='magnet'?enamel:surface;
+    const mesh=new T.InstancedMesh(baseProps.includes(kind)?propGeometry(kind):trafficGeometry(kind),material,kind==="wheel"?192:kind==="coin"?128:kind==='star'?144:64);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled=false;
     scene.add(mesh);pools[kind]=mesh;
   }
+  const glow=new T.InstancedMesh(shadowPlane,new T.MeshBasicMaterial({map:pickupLightTexture(),transparent:true,depthWrite:false,blending:T.AdditiveBlending}),8);
+  glow.frustumCulled=false;scene.add(glow);pools.glow=glow;
   const dummy=new T.Object3D();
   const blocks=[],templates=new Map();
   // Only visible blocks are constructed. Keep bounded templates for repeated streets.
@@ -57,7 +66,7 @@ export function createView(canvas,palette,quality) {
     while(blocks.length<count){const m=new T.Mesh(undefined,surface);m.userData.block=-1;scene.add(m);blocks.push(m);}
     for(let i=0;i<blocks.length;i++){blocks[i].visible=i<count;blocks[i].userData.block=-1;}
   }
-  let w=1,h=1,camX=0,camY=0,scale=1,slow=0,healthy=0,ratio=1;
+  let w=1,h=1,camX=0,camY=0,followX=0,followY=0,scale=1,slow=0,healthy=0,ratio=1;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function resize() {
     w=Math.max(1,canvas.clientWidth);h=Math.max(1,canvas.clientHeight);
@@ -85,6 +94,7 @@ export function createView(canvas,palette,quality) {
   }
   const keys=Object.keys(pools);
   const dust=Array.from({length:24},()=>({birth:-10000,life:1}));let dustCursor=0,lastStep=0,lastLand=0,lastGate=null;
+  const prints=Array.from({length:6},()=>({birth:-10000}));let printCursor=0,renderedRound=null;
   const labelCanvas=document.createElement('canvas');labelCanvas.width=768;labelCanvas.height=80;
   const labelTex=new T.CanvasTexture(labelCanvas);labelTex.colorSpace=T.SRGBColorSpace;
   const signs=new T.Mesh(new T.PlaneGeometry(6.72,.47),new T.MeshBasicMaterial({map:labelTex,transparent:true,depthWrite:false}));
@@ -97,17 +107,28 @@ export function createView(canvas,palette,quality) {
     options.forEach((word,i)=>c.fillText(word,128+256*i,39,224));labelTex.needsUpdate=true;
   }
   function render(s,dt,idle=false,snap=false){
-    shade.scroll(s.distance);
+    if(renderedRound!==s){
+      renderedRound=s;lastStep=s.steps;lastLand=s.landSerial;
+      for(const p of prints)p.birth=-10000;
+      for(const p of dust)p.birth=-10000;
+    }
+    shade.mesh.visible=s.mapId!=='viaduct';
+    if(shade.mesh.visible)shade.scroll(s.distance);
     const cfg=levels[quality], first=Math.floor((s.distance+BLOCK/2)/BLOCK)-1;
     const passage=s.gate||s.mapTunnel, night=1-s.daylight;
     nightUniform.value=night;
     let heldRegion=s.mapId;
+    const transition=!!passage?.destination && passage.destination!==heldRegion;
+    const boundary=transition?Math.max(-14,Math.min(157,passage.z+passage.length-40)):157;
+    const near=heldRegion==='viaduct'?-14:boundary;
+    const far=heldRegion==='viaduct'?boundary:transition && passage.destination==='viaduct'?157:near;
+    sea.update(s,near,far);
     for(let i=0;i<blocks.length;i++){
       const m=blocks[i];if(!m.visible)continue;
       const n=first+i, id=((n%8)+8)%8, ahead=n*BLOCK-s.distance;
       const region=passage?.destination && ahead>passage.z+passage.length-40?passage.destination:heldRegion;
-      const key=id+region;
-      if(m.userData.block!==key){m.geometry=template(id,cfg.detail,region);m.userData.block=key;}
+      const detail=cfg.detail===2&&ahead>48?1:cfg.detail,key=id+region+detail;
+      if(m.userData.block!==key){m.geometry=template(id,detail,region);m.userData.block=key;}
       m.position.z=-ahead;
     }
     if(Math.abs(lastNight-night)>.005||snap){
@@ -126,6 +147,21 @@ export function createView(canvas,palette,quality) {
     const shadowSize=1-.19*Math.min(1.5,Math.max(0,s.y-s.ground))+.08*s.landing;
     footShadow.scale.set(1.05*shadowSize,1,1.28*shadowSize);
     shadowBatch.count=0;
+    if(!idle && s.steps!==lastStep && s.grounded && !s.support && !s.roll){
+      const [left,right]=hero.contacts,foot=left.y<right.y?left:right;
+      Object.assign(prints[printCursor++%prints.length],{birth:s.elapsed,d:s.distance,x:foot.x,z:foot.z});
+    }
+    for(const p of prints){
+      const age=s.elapsed-p.birth;
+      if(age>=0 && age<250){
+        const size=1-age/250;
+        place(shadowBatch,p.x,.027,p.z+s.distance-p.d,0,.19*size,.35*size);
+      }
+    }
+    if(s.grounded&&!s.roll)for(const p of hero.contacts){
+      const separation=Math.max(0,p.y-s.ground), weight=Math.max(0,1-separation/.16);
+      if(weight>0)place(shadowBatch,p.x,s.ground+.032,p.z,0,.22+.13*weight,.31+.16*weight);
+    }
     for(const key of keys)pools[key].count=0;
     if(passage){
       const skip=Math.max(0,Math.floor((-passage.z-10)/8));
@@ -135,27 +171,55 @@ export function createView(canvas,palette,quality) {
       }
     }
     gateVeil.visible=!!s.gate&&!s.gate.resolved;
-    if(gateVeil.visible)gateVeil.position.set(0,2.82,-s.gate.z-.29);
+    const horizon=s.gate?Math.max(0,Math.min(1,(154-s.gate.z)/30)):1;
+    const gateLift=(1-horizon*horizon*(3-2*horizon))*5.7;
+    if(gateVeil.visible)gateVeil.position.set(0,2.82-gateLift,-s.gate.z-.29);
     signs.visible=!!s.gate && s.gate.z> -8;
     if(signs.visible){
       const gate=s.gate;if(lastGate!==gate.id || snap){drawSigns(gate.options);lastGate=gate.id;}
-      signs.position.set(0,3.52,-gate.z+.334);place(pools.portal,0,0,-gate.z);
+      signs.position.set(0,3.52-gateLift,-gate.z+.334);place(pools.portal,0,-gateLift,-gate.z);
     }
     for(const e of s.entities){
       // Unselected gates have identical opaque interiors. Suppress even the
       // shadows and coins beyond them so oblique cameras cannot leak an answer.
       if(gateVeil.visible&&e.z>=s.gate.z-.05)continue;
+      if(e.collected && e.kind==='coin'){
+        const t=(s.elapsed-e.pickedAt)/245;
+        if(t>=0 && t<1){
+          const k=1-(1-t)*(1-t), x=e.pickX+(s.x-e.pickX)*k;
+          const y=e.pickY+(s.y+1.06-e.pickY)*k+.14*Math.sin(t*Math.PI);
+          const size=1.31*(1-k);
+          place(pools.coin,x,y,.06+t*.22,s.phase*.17+t*1.25,size,size,size);
+          const glint=Math.sin(Math.PI*t), spread=.11+t*.33;
+          for(let i=0;i<3;i++){const a=i*2.094+e.id;place(pools.star,x+Math.cos(a)*spread,y+Math.sin(a)*spread,.24,0,glint,glint,1.45*glint);}
+        }
+        continue;
+      }
       if(e.collected || e.kind==='gate' || e.z>102 || e.z+(e.length||0)<-9)continue;
       const x=(e.lane-1)*LANE,z=-e.z;
-      if(e.kind==='coin'){place(pools.coin,x,(e.height??.44)*UNIT,z,s.phase*.17,1.31,1.31,1.31);continue;}
-      if(e.kind==='chest'){place(pools.chest,x,.03,z);continue;}
+      if(e.kind==='coin'){
+        const angle=s.elapsed*.0027+e.id*.17, height=(e.height??.44)*UNIT;
+        const pull=e.pulling?Math.max(0,1-e.z/7)**1.6:0;
+        const px=x+(s.x-x)*pull,py=height+(s.y+.92-height)*pull,pz=z*(1-pull);
+        place(pools.coin,px,py,pz,angle,1.31,1.31,1.31);
+        const flash=Math.max(0,Math.cos(angle*2))**14;
+        if(flash>.15 && e.z<33)place(pools.star,px+.14,py+.17,pz+.08,0,.9*flash,.9*flash,1.13*flash);
+        continue;
+      }
+      if(e.kind==='chest'||e.kind==='magnet'){
+        const mag=e.kind==='magnet',t=s.elapsed*.003+e.id, bob=Math.sin(t);
+        const size=1.75+bob*.12;
+        glow.setColorAt(glow.count,glowColors[e.kind]);place(glow,x,.041,z,0,size,size);
+        place(pools[e.kind],x,(mag?.96:.26)+bob*.09,z,mag?Math.sin(t*.49)*.65:.14*Math.sin(t*.47),mag?1.2:1.12,1.12,1.12);
+        continue;
+      }
       if(e.obstacleType==='train'){
         const closed=e.variant==='closed',van=closed&&e.id%2===0;
         if(closed && !van)place(pools.truck,x,0,z-e.length/2,0,1,e.length/4.24,1.13);
         else place(pools[van?'van':e.variant],x,0,z);
         {
-          for(const side of [-1,1])for(const frac of [.24,.82])
-            place(pools.wheel,x+side*.86,.36,z-frac*e.length,0,1,1,1,e.velocity?s.elapsed*.001*e.velocity/.34:0);
+          for(const side of [-1,1])for(const frac of (e.variant==='bus'||e.variant==='car'?[.45,.89]:[.24,.82]))
+            place(pools.wheel,x+side*.86,.36,z-frac*e.length,0,1,1,1,(e.wheelTravel||0)/.34);
         }
         place(shadowBatch,x+.06,.024,z-e.length*.50,0,2.15,e.length+.2);
       }else{
@@ -179,27 +243,30 @@ export function createView(canvas,palette,quality) {
       const k=age/p.life,r=(.075+.12*k)*(1-k);
       place(pools.dust,p.x+p.dx*k,p.y+.23*k,s.distance-p.d+.22,0,r*2.5,r*2.4,r*1.8);
     }
-    if(s.impact?.kind==='side'&&!reduced.matches){
-      for(let j=0;j<3;j++){const a=s.elapsed*.011+j*2.09;place(pools.star,s.x+.32*Math.sin(a),s.y+1.81,.22*Math.cos(a),a);}
+    if(s.elapsed<s.starsUntil){
+      const fade=Math.min(1,(s.starsUntil-s.elapsed)/370);
+      for(let j=0;j<4;j++){const a=(reduced.matches?0:s.elapsed*.0058)+j*Math.PI/2;place(pools.star,s.x+.35*Math.sin(a),s.y+1.79+.07*Math.cos(a),.22*Math.cos(a),a*.25,fade,fade,fade);}
     }
     for(const key of keys){
       const mesh=pools[key];mesh.visible=mesh.count>0;
       if(mesh.visible){mesh.instanceMatrix.needsUpdate=true;}
     }
     shadowBatch.instanceMatrix.needsUpdate=true;
+    if(glow.count)glow.instanceColor.needsUpdate=true;
     const mobile=w<h, motion=reduced.matches ? .4 : 1;
     const track=s.x*(mobile ? .58 : .57), lift=s.ground*.82+(s.y-s.ground)*(mobile?.24:.33)*motion;
-    const landingKick=s.landing*s.impactPower*.12*motion;
-    const ease=snap?1:1-Math.exp(-dt*(mobile?8.6:6.6));
-    camX+=(track-camX)*ease;camY+=(lift-camY)*ease;
+    const ease=snap?1:1-Math.exp(-dt*11);
+    followX+=(track-followX)*ease;camX+=(followX-camX)*ease;
+    followY+=(lift-followY)*ease;camY+=(followY-camY)*ease;
     const back=mobile?Math.max(6.4,3.30/camera.aspect):5.15;
-    camera.position.set(camX, (mobile?2.78:2.57)+camY-landingKick,back);
+    camera.position.set(camX, (mobile?2.78:2.57)+camY,back);
     camera.lookAt(camX*(mobile ? .95 : .62),1.37+camY*.87,-8.4);
-    camera.rotateZ(reduced.matches?0:-s.turn*(mobile?.014:.031));
+    // Keep the horizon level during lane changes and landings.
     distanceLayer.position.x=camX*.79;
     renderer.render(scene,camera);
   }
   function dispose(){
+    sea.dispose();
     const geometries=new Set(templates.values()),materials=new Set(),textures=new Set();
     scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)materials.add(o.material);o.skeleton?.dispose();});
     for(const m of materials){if(m.map)textures.add(m.map);m.dispose();}

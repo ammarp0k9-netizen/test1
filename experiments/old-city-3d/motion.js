@@ -1,14 +1,15 @@
 export const LANE=2.24, UNIT=1.65, STEP=1/120;
+export const bodyClearance=e=>e.obstacleType==='train'||e.obstacleType==='duckwall'?1.53:1.38;
 export const tunes={
   soft:{rate:20,launch:8.1,rise:22,fall:27,dive:10,roll:.49},
-  lively:{rate:29,launch:11.6,rise:39,fall:48,dive:15.5,roll:.38},
+  lively:{rate:29,launch:11.35,rise:35,fall:39,dive:15.5,roll:.57},
   sharp:{rate:38,launch:13.7,rise:55,fall:70,dive:20,roll:.29}
 };
-export const vehicleKind={sand:{height:1.55,length:12,ramp:4},deck:{height:1.38,length:11,ramp:0},closed:{height:2.75,length:6.4,ramp:0}};
+export const vehicleKind={sand:{height:1.55,length:12,ramp:4},bus:{height:2.05,length:15,ramp:5.1},car:{height:1.12,length:7.6,ramp:2.8},deck:{height:1.38,length:11,ramp:0},closed:{height:2.75,length:6.4,ramp:0}};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function initializeBody(s,tuning=tunes.lively){
   Object.assign(s,{tuning,x:0,vx:0,y:0,vy:0,roll:0,landing:0,impactPower:0,grounded:true,diving:false,
-    support:null,ground:0,phase:0,turn:0,contacts:0,steps:0,landSerial:0,latchedSurface:'stone'});
+    support:null,roofOrigin:0,ground:0,moveIntent:0,lastMoveAt:-1000,phase:0,turn:0,contacts:0,steps:0,landSerial:0,latchedSurface:'stone'});
 }
 export function touchingLane(s,e,half){return Math.abs(s.x-(e.lane-1)*LANE)<half;}
 export function surfaceAt(e,pos){
@@ -17,10 +18,34 @@ export function surfaceAt(e,pos){
 }
 export function decorate(e,s){
   if(e.obstacleType!=='train')return;
-  e.variant ||= e.safeRoute?'sand':['deck','closed','sand'][(e.id+e.row)%3] || 'sand';
+  const roll=s._random();
+  if(!e.variant && s.vehicleCount++%3===0){
+    s.nextRoadVehicle=s.nextRoadVehicle==='bus'?'car':'bus';e.variant=s.nextRoadVehicle;
+  }
+  e.variant ||= e.safeRoute ? (roll<.4?'bus':roll<.7?'car':'sand') :
+    (roll<.24?'bus':roll<.46?'car':roll<.66?'closed':roll<.84?'sand':'deck');
   e.length=vehicleKind[e.variant].length;
-  // World-space velocity, also shared by roof coins. The reserved escape lane is stationary.
-  e.velocity ??= e.safeRoute?0:([-1.8,0,2.7,1.25][e.id%4]);
+  e.velocity ??= (e.variant==='bus'||e.variant==='car') ? 2.8+s._random()*1.8 :
+    (s._random()<.55?0:-1.4-s._random());
+  e.cruise=e.velocity;e.wheelTravel=0;
+}
+// Distances are along the street, with positive velocity pointing away from the runner.
+// Slow for the next bumper or roadblock before translating all bodies and their pickups.
+export function advanceTraffic(s,dt){
+  for(const car of s.entities){
+    if(car.obstacleType!=='train'||!car.cruise)continue;
+    const forward=car.cruise>0,dir=forward?1:-1;
+    let speed=Math.abs(car.cruise)*(1+.45*clamp((s.distance-220)/1800,0,1));
+    for(const other of s.entities){
+      if(other===car || other.kind!=='obstacle' || car.lane!==other.lane)continue;
+      if(forward ? other.z<car.z : other.z>car.z)continue;
+      const gap=forward?other.z-(car.z+car.length):car.z-(other.z+(other.length||0));
+      const leading=Math.max(0,dir*(other.velocity||0));
+      speed=Math.min(speed,leading+Math.max(0,gap-1.3)*1.2);
+    }
+    car.velocity=dir*speed;car.wheelTravel+=car.velocity*dt;
+    for(const coin of s.entities)if(coin.carrier===car.id)coin.velocity=car.velocity;
+  }
 }
 export function approachAllowed(s,lane,z){
   const arrival=z/Math.max(12,s.speed);
@@ -30,25 +55,16 @@ export function approachAllowed(s,lane,z){
     return back>z-s.speed*.42 && e.z+(e.velocity||0)*arrival<z+s.speed*.4;
   });
 }
-export function addIntro(s,add){
-  const vehicle=(lane,z,variant,velocity,row)=>{
-    const e=add({kind:'obstacle',obstacleType:'train',lane,z,variant,velocity,row,routeLane:1,safeRoute:lane===1});
-    if(variant!=='closed')for(const offset of [1.5,3.7,5.9,8.1,10.1])add({kind:'coin',lane,z:z+offset,height:(surfaceAt(e,offset)+.65)/UNIT,velocity,carrier:e.id,row});
-  };
-  for(const z of [5,7.6,10.2,12.8,15.4,18,20.6])add({kind:'coin',lane:1,z,row:-4});
-  vehicle(1,23,'sand',0,-3);vehicle(2,27,'closed',-1.8,-3);
-  vehicle(1,39,'deck',0,-2);vehicle(0,49,'deck',1.25,-2);
-  add({kind:'obstacle',obstacleType:'low',lane:1,z:64,row:-1,routeLane:2});
-}
 export function input(s,key){
   if(typeof key==='number'){
     if(key===s.lane)return false;
     const dir=Math.sign(key*LANE-LANE-s.x);
-    s.lane=key;s.turn=dir;
+    s.moveIntent++;s.lastMoveAt=s.elapsed;s.lane=key;s.turn=dir;
     if(s.vx*dir<0)s.vx=0;
     return true;
   }
   if(key==='jump'&&s.grounded){
+    s.roofOrigin=s.support?s.y:0;
     s.grounded=false;s.support=null;s.roll=0;s.diving=false;s.landing=0;s.vy=s.tuning.launch;return true;
   }
   if(key==='down'){
@@ -66,37 +82,43 @@ export function poseAt(s){
   const action=s.grounded?(s.roll?'slide':'run'):(s.diving?'fall':'jump');
   return {action,feet:s.y/UNIT,floor:s.ground/UNIT,top:s.y/UNIT+1-.57*tuckOf(s),lift:(s.y-s.ground)/UNIT};
 }
-export function advanceBody(s,dt){
+export function advanceBody(s,dt,onSideContact){
   const t=s.tuning,oldX=s.x,oldY=s.y,oldSupport=s.support;
   const off=s.x-(s.lane-1)*LANE,damp=Math.exp(-t.rate*dt),v=s.vx+t.rate*off;
   s.x=(s.lane-1)*LANE+(off+v*dt)*damp;s.vx=(s.vx-t.rate*v*dt)*damp;
   s.turn+=(clamp(s.vx/12,-1,1)-s.turn)*(1-Math.exp(-dt*21));
-  s.roll=Math.max(0,s.roll-dt);s.landing=Math.max(0,s.landing-dt*8);
+  s.roll=Math.max(0,s.roll-dt);s.landing=Math.max(0,s.landing-dt*4.4);
   let floor=0,support=null;
   for(const e of s.entities){
     if(e.kind!=='obstacle'||e.gateBarrier)continue;
-    const train=e.obstacleType==='train', half=train?1.02:.98;
+    const train=e.obstacleType==='train', half=bodyClearance(e);
+    if(train && Math.abs(s.x-(e.lane-1)*LANE)>1.01)e.frontEntry=false;
     if(!touchingLane(s,e,half))continue;
-    const along=-e.z,inside=train?along>=0&&along<=e.length:along>=-.22&&along<=.35;
+    const along=-e.z,inside=train?along>=0&&along<=e.length+.12:along>=-.25&&along<=(e.obstacleType==='wall'?.93:.39);
     if(!inside)continue;
     const deck=train?surfaceAt(e,along):0;
-    const blocked=train?(e.variant==='closed'||s.y+.12<deck):
+    const cx=(e.lane-1)*LANE, offset=oldX-cx;
+    if(train && along<.42 && Math.abs(s.x-cx)<.88)e.frontEntry=true;
+    const origin=oldSupport?s.ground:s.roofOrigin;
+    const sideEntry=train && !e.frontEntry && e!==oldSupport && e.variant!=='deck' &&
+      (origin<.38 || (s.grounded ? origin+.22 : s.y+.13)<deck);
+    const blocked=train?(e.variant==='closed'||s.y+.12<deck||sideEntry):
       e.obstacleType==='wall'?s.y<2.3:e.obstacleType==='low'?s.y<.78:tuckOf(s)<.72 && (e.obstacleType==='duckwall'||s.y<1.52);
-    const cx=(e.lane-1)*LANE,entering=Math.abs(oldX-cx)>=half || s.sideBlock===e.id;
+    const entering=Math.abs(offset)>=half || s.sideBlock===e.id ||
+      (Math.abs(offset)>.72 && (sideEntry||offset*s.vx<-1));
     if(blocked && entering && oldSupport!==e){
-      const side=Math.sign(oldX-cx)||1;
+      const side=Math.sign(offset)||1;
       s.x=cx+side*(half+.002);s.vx=0;s.lane=clamp(e.lane+side,0,2);s.sideBlock=e.id;
-      if(s.elapsed>=s._sideBumpUntil){
-        s.impact={kind:'side',direction:-side,startedAt:s.elapsed,freezeUntil:s.elapsed+65,endAt:s.elapsed+325,applied:true};
-        s._sideBumpUntil=s.elapsed+420;s.events.push({type:'side-bump'});
+      if(e.lastBumpIntent!==s.moveIntent){
+        e.lastBumpIntent=s.moveIntent;onSideContact?.(s,-side);
       }
       continue;
     }
-    if(train && e.variant!=='closed' && deck>=floor && (e===oldSupport || oldY+.12>=deck)){
+    if(train && !blocked && Math.abs(s.x-cx)<.96 && deck>=floor && (e===oldSupport || oldY+.12>=deck)){
       floor=deck;support=e;
     }
   }
-  if(oldSupport&&!support && s.grounded && oldY>.04){s.grounded=false;s.vy=0;}
+  if(oldSupport&&!support && s.grounded && oldY>.04){s.grounded=false;s.roofOrigin=oldY;s.vy=0;}
   s.ground=floor;
   if(!s.grounded){
     s.vy-=(s.vy>0?t.rise:t.fall)*(s.diving?1.4:1)*dt;s.y+=s.vy*dt;
@@ -106,6 +128,7 @@ export function advanceBody(s,dt){
     }
   }else s.y=floor;
   s.support=s.grounded?support:null;
+  if(s.grounded)s.roofOrigin=support?floor:0;
   if(s.grounded)s.latchedSurface=support?.variant||'stone';
   const oldPhase=s.phase;
   s.phase+=dt*Math.min(19,10.4+s.speed*.30);

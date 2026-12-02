@@ -11,6 +11,6 @@ const script=src=>'<script>'+src.replace(/<\/script/gi,'<\\/script')+'</script>'
 const html=template.replace('<link rel="stylesheet" href="./style.css">',()=>'<style>'+css+'</style>')
  .replace('<script src="../../js/runner-characters.js"></script>',()=>script(catalog))
  .replace('<script type="module" src="./game.js"></script>',()=>script('/*! Three.js r160. '+license+' */\n'+js))
- .replace(/[\t ]+(?=\r?$)/gm,'');
+ .replace(/\r\n/g,'\n').replace(/[\t ]+$/gm,'');
 const file=process.argv[2]?resolve(process.argv[2]):join(dir,'play.html');
 await writeFile(file,html);console.log(file,Buffer.byteLength(html),'bytes');

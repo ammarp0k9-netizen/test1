@@ -42,12 +42,34 @@ export function createCoinAudio() {
       if (context?.state === 'suspended') void context.resume().catch(() => {});
     } catch { /* Audio is optional; gameplay never waits for it. */ }
   }
+  let airBuffer=null,lastSwipe=-1;
+  function whoosh(direction){
+    if(!enabled || closed || context?.state!=='running')return;
+    const now=context.currentTime,duration=.16;
+    if(now-lastSwipe<.045)return;
+    lastSwipe=now;
+    if(!airBuffer){
+      airBuffer=context.createBuffer(1,Math.ceil(context.sampleRate*duration),context.sampleRate);
+      const samples=airBuffer.getChannelData(0);let seed=91;
+      for(let i=0;i<samples.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;samples[i]=seed/2147483648-1;}
+    }
+    const voice=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
+    voice.buffer=airBuffer;filter.type='bandpass';filter.Q.value=.72;
+    filter.frequency.setValueAtTime(1350,now);filter.frequency.exponentialRampToValueAtTime(420,now+duration);
+    gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.20,now+.035);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+    const pan=context.createStereoPanner?.();
+    voice.connect(filter);filter.connect(gain);
+    if(pan){pan.pan.value=direction*.52;gain.connect(pan);pan.connect(master);}else gain.connect(master);
+    voices.add(voice);voice.onended=()=>{voices.delete(voice);voice.disconnect();filter.disconnect();gain.disconnect();pan?.disconnect();};
+    voice.start(now);
+  }
   function pauseAudio() {
     for (const voice of voices) { try { voice.stop(); } catch {} } voices.clear();
     if (context?.state === 'running' && typeof context.suspend === 'function') void context.suspend().catch(() => {});
   }
   return {
-    pause: pauseAudio,
+    pause: pauseAudio, whoosh,
     get enabled() { return enabled; }, unlock,
     toggle() {
       enabled = !enabled;

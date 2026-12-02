@@ -152,6 +152,10 @@ export function makeExplorer(p){
       b.oval(side*.174,1.589,-.022,.025,.055,.038,'#c9956e');
     }
     b.oval(-.048,1.774,-.118,.228,.107,.17,'#314a51',-.27,0,-.24);
+    // Swept locks break up the back silhouette in the chase camera.
+    b.oval(-.064,1.728,.111,.167,.068,.094,'#314951',.16,.16,-.34);
+    b.oval(.057,1.700,.126,.143,.051,.067,'#2a4248',.12,-.29,-.36);
+    b.oval(-.125,1.704,.070,.080,.099,.064,'#324b4f',.18,.26,-.27);
   });
   // Soft, close-fitting pack. Its top is below the shoulder blades, with the
   // neck, scarf, and dark hair reading as three distinct silhouettes above it.
@@ -170,6 +174,8 @@ export function makeExplorer(p){
     b.oval(0,1.353,-.013,.34,.112,.284,'#e0ae63',-.07);
     b.oval(.097,1.276,-.129,.106,.159,.043,'#daa150',-.11,0,-.32);
     b.oval(.141,1.317,-.091,.075,.078,.059,'#cc9148');
+    b.oval(-.098,1.328,.087,.12,.069,.073,'#d69a50',-.29,0,.31);
+    b.oval(-.129,1.262,.109,.074,.146,.041,'#e7b665',-.23,0,-.36);
     for(const side of [-1,1]){
 
 

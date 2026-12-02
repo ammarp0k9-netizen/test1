@@ -7,6 +7,7 @@ function form(key, factory) {
   return forms.get(key);
 }
 const box = form('box', () => new T.BoxGeometry());
+const panel = form('panel', () => new T.PlaneGeometry());
 const matrix = new T.Matrix4(), normalMatrix = new T.Matrix3(), pos = new T.Vector3();
 const norm = new T.Vector3(), color = new T.Color(), rotation = new T.Quaternion();
 const translation = new T.Vector3(), size = new T.Vector3(), euler = new T.Euler();
@@ -45,6 +46,16 @@ export class Batch {
     }
   }
   box(...args) { this.part(box,...args); }
+  plaster(x,y,z,w,h,d,tint){
+    const start=this.positions.length;
+    this.box(x,y,z,w,h,d,tint);
+    // Bake the warmer top edge and shaded foot of the wall into its existing corners.
+    for(let i=start;i<this.colors.length;i+=3){
+      const top=this.positions[i+1]>y, factor=top?1.025:.79;
+      this.colors[i]*=factor;this.colors[i+1]*=factor;this.colors[i+2]*=top?1:.84;
+    }
+  }
+  panel(x,y,z,w,h,tint,ry=0,rz=0){this.part(panel,x,y,z,w,h,1,tint,0,ry,rz);}
   cylinder(x,y,z,top,bottom,height,tint,sides=10,rx=0,ry=0,rz=0) {
     const key = 'c'+[top,bottom,sides].join('/');
     const shape = form(key,()=>new T.CylinderGeometry(top,bottom,1,sides));
@@ -86,4 +97,12 @@ export function blobTexture() {
   grad.addColorStop(0,'rgba(55,33,32,.68)'); grad.addColorStop(.5,'rgba(72,48,43,.4)');
   grad.addColorStop(1,'rgba(72,48,43,0)'); ctx.fillStyle=grad; ctx.fillRect(0,0,64,64);
   const tex=new T.CanvasTexture(canvas); tex.colorSpace=T.SRGBColorSpace; return tex;
+}
+export function pickupLightTexture(){
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+  const ctx=canvas.getContext('2d'),g=ctx.createRadialGradient(32,32,1,32,32,32);
+  for(const [at,opacity] of [[0,.96],[.28,.66],[.53,.27],[.59,.43],[.66,.17],[1,0]])
+    g.addColorStop(at,'rgba(255,255,255,'+opacity+')');
+  ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+  return new T.CanvasTexture(canvas);
 }
