@@ -19,6 +19,7 @@ export function explorer(palette){
   grip.position.set(.012,-.071,-.032);
   rig.handR.add(grip);
   root.scale.setScalar(.89);
+  root.scale.x*=1+((palette.shoulders||.20)-.20)*2;
   let air=0,previousSpin=0,previousTuck=0,residual=0,residualTuck=0,lastRound=null;
   let wasGrounded=true,lead=1,airTime=0;
   const sole=new Vector3(), toe=new Vector3(), heel=new Vector3();

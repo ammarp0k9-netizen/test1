@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {Batch} from './geometry.js';
+import {costume} from './costumes.js';
 
 // Bind-space pattern for the explorer. Shoulder openings join the sleeves vertex
 // for vertex; the two trouser legs share their crotch seam. Rings at flexing
@@ -39,10 +40,10 @@ export function makeExplorer(p){
   }
   function rings(list,down=false){for(let i=1;i<list.length;i++)stitch(list[i-1],list[i],down);}
   const blend=(a,b,v)=>[[a,1-v],[b,v]];
-  const ink='#203c4a',dark='#273d46',jacket='#347e7f',light='#449291',leather='#895638',welt='#bf9968',skin=p.skin;
+  const original=!p.id||p.id==='explorer',ink=p.shade||'#203c4a',dark=p.hair||'#273d46',jacket=p.main||'#347e7f',light=original?'#449291':p.main,leather='#895638',welt=p.trim||'#bf9968',skin=p.skin;
   const holes=new Set([14,15,0,1,6,7,8,9]);
   const shirt=[
-    ring(0,.765,.006,.228,.160,'#244e59','hips'),ring(0,.796,.006,.238,.164,'#286368','hips'),
+    ring(0,.765,.006,.228,.160,ink,'hips'),ring(0,.796,.006,.238,.164,ink,'hips'),
     ring(0,.854,0,.217,.144,jacket,blend('hips','spine',.48)),ring(0,.967,-.003,.206,.134,jacket,'spine'),
     ring(0,1.118,-.004,.236,.153,jacket,blend('spine','chest',.68)),
     ring(0,1.303,-.006,.247,.149,light,'chest'),ring(0,1.349,-.009,.176,.126,jacket,'chest'),ring(0,1.372,-.017,.088,.090,jacket,'chest')
@@ -99,6 +100,8 @@ export function makeExplorer(p){
   const face=[[1.438,.065,.080,-.052],[1.467,.110,.118,-.052],[1.525,.148,.139,-.038],[1.547,.160,.145,-.035],[1.572,.167,.154,-.032],[1.596,.171,.153,-.029],
     [1.675,.173,.161,-.020],[1.755,.151,.150,-.014],[1.80,.110,.113,-.012],[1.826,.035,.039,-.012]];
   const headAngles=Array.from({length:36},(_,i)=>i*tau/36);
+  const jaw={mechanic:.89,ranger:.92,courier:.91,alpinist:1.12,nomad:1.04}[p.id]||1;
+  for(const layer of face)layer[1]*=1+(jaw-1)*Math.max(0,(1.63-layer[0])/.192);
   function noseDepth(y,sine){
     const front=Math.max(0,-sine);
     return Math.pow(front,21)*Math.exp(-Math.pow((y-1.574)/.046,2))*.033+
@@ -123,27 +126,29 @@ export function makeExplorer(p){
   for(const side of [-1,1]){
     const eye=(coords,col,offset)=>inset(coords.map(([x,y])=>[side*x,y]),col,offset);
     eye([[.028,1.612],[.045,1.631],[.072,1.637],[.099,1.631],[.113,1.619],[.096,1.606],[.070,1.600],[.045,1.602]],'#f5e3c9',.003);
-    ovalPatch(side*.071,1.619,.0185,.0175,'#896245',.007);
+    ovalPatch(side*.071,1.619,.0185,.0175,({ranger:'#544534',courier:'#705568',alpinist:'#52727e',mechanic:'#654536',nomad:'#625143'})[p.id]||'#896245',.007);
     ovalPatch(side*.070,1.620,.0105,.0123,'#293c3d',.010);
     ovalPatch(side*.066,1.627,.0054,.0049,'#fff1d5',.012);
     eye([[.027,1.614],[.043,1.633],[.074,1.641],[.100,1.635],[.117,1.621],[.099,1.631],[.073,1.635],[.047,1.628]],'#635044',.009);
     eye([[.029,1.650],[.047,1.664],[.084,1.668],[.111,1.660],[.119,1.654],[.088,1.657],[.052,1.655]],dark,.006);
     ovalPatch(side*.020,1.551,.007,.0036,'#ab795d',.003);
-    for(const [x,y] of [[.101,1.575],[.115,1.580],[.108,1.568]])ovalPatch(side*x,y,.0032,.0026,'#b98a66',.003);
+    if(original||p.id==='mechanic')for(const [x,y] of [[.101,1.575],[.115,1.580],[.108,1.568]])ovalPatch(side*x,y,.0032,.0026,'#b98a66',.003);
   }
   inset([[-.047,1.516],[-.031,1.512],[0,1.510],[.030,1.512],[.047,1.517],[.032,1.504],[.012,1.500],[-.016,1.501],[-.034,1.506]],'#875c52',.004);
   inset([[-.025,1.500],[.001,1.497],[.025,1.501],[.014,1.494],[-.010,1.493]],'#c48e76',.003);
   // A sculpted rear hairline leaves a visible neck above the scarf.
   const hairline=(v,a)=>{const back=(1+Math.sin(a))/2;v[1]-=.143*back+.011*Math.cos(a*5);};
-  rings([ring(0,1.686,-.018,.178,.165,dark,'head',angles,hairline),ring(0,1.723,-.012,.181,.169,'#29434b','head'),
-    ring(-.010,1.794,-.010,.148,.142,'#344e56','head'),ring(-.030,1.835,-.026,.080,.078,'#39535a','head'),ring(-.044,1.848,-.037,.005,.005,'#39535a','head')]);
+  const headwear=['mechanic','alpinist','nomad'].includes(p.id);
+  if(headwear)rings([ring(0,1.68,-.018,.177,.163,dark,'head',angles,hairline),ring(0,1.709,-.014,.176,.163,dark,'head')]);
+  else if(p.id!=='diver')rings([ring(0,1.686,-.018,.178,.165,dark,'head',angles,hairline),ring(0,1.723,-.012,.181,.169,dark,'head'),
+    ring(-.010,1.794,-.010,.148,.142,dark,'head'),ring(-.030,1.825,-.026,.080,.078,dark,'head'),ring(-.044,1.836,-.037,.005,.005,dark,'head')]);
   function detail(joint,build){
     const batch=new Batch();build(batch);const geom=batch.mesh().geometry;
     const a=geom.attributes.position, rgb=geom.attributes.color, start=pos.length/3;
     for(let i=0;i<a.count;i++){pos.push(a.getX(i),a.getY(i),a.getZ(i));colors.push(rgb.getX(i),rgb.getY(i),rgb.getZ(i));bi.push(number[joint],0,0,0);bw.push(1,0,0,0);}
     for(const i of geom.index.array)idx.push(start+i);geom.dispose();
   }
-  detail('head',b=>{
+  if(original)detail('head',b=>{
     for(const side of [-1,1]){
       b.oval(side*.165,1.590,-.02,.064,.103,.064,skin);
       b.oval(side*.125,1.713,-.097,.104,.092,.14,dark,-.25,side*.31,-side*.23);
@@ -160,12 +165,13 @@ export function makeExplorer(p){
   // Soft, close-fitting pack. Its top is below the shoulder blades, with the
   // neck, scarf, and dark hair reading as three distinct silhouettes above it.
   const packRings=[[.815,.132,.038],[.851,.169,.063],[.939,.186,.083],[1.076,.174,.079],[1.140,.138,.058],[1.159,.081,.031]];
-  rings(packRings.map(([y,rx,rz])=>ring(0,y,.153,rx,rz,'#30616a',blend('spine','chest',.43))));
+  if(original)rings(packRings.map(([y,rx,rz])=>ring(0,y,.153,rx,rz,'#30616a',blend('spine','chest',.43))));
   function ribbon(path,width,color,joint){
     const pairs=path.map(([x,y,z])=>[point(x-width/2,y,z,color,joint),point(x+width/2,y,z,color,joint)]);
     for(let i=1;i<pairs.length;i++){const [a,b]=pairs[i-1],[c,d]=pairs[i];idx.push(a,b,d,a,d,c);}
   }
   // Straps follow both surfaces and meet on the shoulders.
+  if(original){
   for(const side of [-1,1]){
     ribbon([[side*.137,1.121,.184],[side*.153,1.229,.134],[side*.146,1.313,.096],[side*.123,1.35,.036],[side*.129,1.348,-.059],[side*.153,1.30,-.125],[side*.157,1.18,-.137],[side*.167,1.054,-.112],[side*.183,.988,-.072]],.034,'#816448','chest');
   }
@@ -192,6 +198,7 @@ export function makeExplorer(p){
     b.cylinder(-.174,.969,.159,.038,.039,.18,'#c4ab79',8,0,0,-.10);
     b.box(.115,1.096,-.140,.097,.058,.017,'#518b84',0,-.34,-.06);
   });
+  }else costume(p,detail);
   const g=new T.BufferGeometry();
   for(const [key,attr] of Object.entries({position:new T.Float32BufferAttribute(pos,3),color:new T.Float32BufferAttribute(colors,3),skinIndex:new T.Uint16BufferAttribute(bi,4),skinWeight:new T.Float32BufferAttribute(bw,4)}))g.setAttribute(key,attr);
   g.setIndex(idx);g.computeVertexNormals();

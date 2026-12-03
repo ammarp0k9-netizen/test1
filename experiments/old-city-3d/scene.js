@@ -55,7 +55,7 @@ export function createView(canvas,palette,quality) {
   const skylines=new Map([['classic',distanceLayer.geometry]]);
   let displayedMap='';
   const shade=streetShade();scene.add(shade.mesh);
-  const hero=explorer(palette);scene.add(hero.root);
+  let hero=explorer(palette);scene.add(hero.root);
   const blobs=new T.MeshBasicMaterial({map:blobTexture(),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
   const shadowPlane=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
   const footShadow=new T.Mesh(shadowPlane,blobs);scene.add(footShadow);
@@ -77,6 +77,14 @@ export function createView(canvas,palette,quality) {
   const heldMagnet=new T.Mesh(pools.magnet.geometry,enamel);
   heldMagnet.scale.setScalar(.63);heldMagnet.rotation.set(.64,-.29,-.48);
   heldMagnet.position.set(.083,.12,.064);hero.grip.add(heldMagnet);
+  let showCostume=palette.id!=='explorer';
+  function setCharacter(character){
+    const previous=hero;
+    hero=explorer(character);hero.grip.add(heldMagnet);scene.add(hero.root);
+    scene.remove(previous.root);
+    previous.root.traverse(o=>{o.geometry?.dispose();o.material?.dispose();o.skeleton?.dispose();});
+    showCostume=true;
+  }
   const glow=new T.InstancedMesh(shadowPlane,new T.MeshBasicMaterial({map:pickupLightTexture(),transparent:true,depthWrite:false,blending:T.AdditiveBlending}),8);
   glow.frustumCulled=false;scene.add(glow);pools.glow=glow;
   const signals=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:glow.material.map,color:0xffde8b,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),24);
@@ -230,6 +238,8 @@ export function createView(canvas,palette,quality) {
       }
     }
     const displayX=snap||s.impact||Math.abs(s.previousX-s.x)>.36?s.x:s.previousX+(s.x-s.previousX)*frameFraction;
+    const portrait=idle&&showCostume;
+    hero.root.rotation.y=portrait?Math.PI-.36:0;
     hero.pose(s,dt,idle,displayX);
     heldMagnet.visible=s.elapsed<s.magnetUntil;
     footShadow.position.set(displayX+.05,s.ground+.029,.06);
@@ -427,6 +437,11 @@ export function createView(canvas,palette,quality) {
     const kick=!reduced.matches && s.landing>0 && landAge<.19?-landingStrength*Math.sin(landAge*48)*Math.exp(-landAge*19):0;
     camera.position.set(camX, (mobile?3.57:3.22)+camY+kick,back);
     camera.lookAt(camX*(mobile ? .95 : .62),1.50+camY*.87+kick*.38,-8.4);
+    if(portrait){
+      const offset=mobile?0:.77;
+      camera.position.set(offset,1.24,mobile?2.54:2.70);
+      camera.lookAt(offset,mobile?.51:.85,0);
+    }
     // Keep the horizon level during lane changes and landings.
     distanceLayer.position.x=camX*.79;
     renderer.render(scene,camera);
@@ -440,7 +455,7 @@ export function createView(canvas,palette,quality) {
     for(const g of geometries)g.dispose();for(const t of textures)t.dispose();renderer.dispose();
   }
   setQuality(quality);
-  return {render,resize,setQuality,budget,dispose,metrics:()=>({
+  return {render,resize,setQuality,setCharacter,budget,dispose,metrics:()=>({
     quality,ratio:Number(ratio.toFixed(2)),resolution:[canvas.width,canvas.height],
     calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
     geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures

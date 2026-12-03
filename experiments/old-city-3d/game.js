@@ -22,6 +22,15 @@ let storage;try{storage=sessionStorage;}catch{}
 const vault=sandboxVault(storage), params=new URLSearchParams(location.search);
 let assist=true,runId='',lastQuestion=null,lastChoice=-1,noticeUntil=0,noticeText='',lastHearts=-1;
 const catalog=window.LootLinguaRunnerMaps, mapSelect=$('map-select'), rotation=$('map-rotation');
+const roster=window.LootLinguaRunnerCharacters,characterSelect=$('character-select');
+for(const character of roster.list)characterSelect.add(new Option(character.name,character.id));
+try{characterSelect.value=roster.get(localStorage.getItem('lootlingua:3d:character')||localStorage.getItem('lootlingua.runner.character.v1')).id;}catch{}
+if(params.has('character'))characterSelect.value=roster.get(params.get('character')).id;
+characterSelect.onchange=()=>{
+  const character=roster.get(characterSelect.value);
+  try{localStorage.setItem('lootlingua:3d:character',character.id);}catch{}
+  view?.setCharacter(character);view?.render(state,0,true,true);
+};
 for(const map of catalog.maps)mapSelect.add(new Option(map.name,map.id));
 try{
   const pref=JSON.parse(localStorage.getItem('lootlingua:3d:map')||localStorage.getItem('lootlingua.runner.map.v1')||'{}');
@@ -237,7 +246,7 @@ canvas.addEventListener('webglcontextlost',e=>{
 });
 canvas.addEventListener('webglcontextrestored',()=>requestAnimationFrame(resize));
 try {
-  view=createView(canvas,window.LootLinguaRunnerCharacters.get('explorer'),selected);
+  view=createView(canvas,roster.get(characterSelect.value),selected);
   show('ready');view.render(state,1/60,true,true);$('stats').hidden=!diagnostics;statLine();
   if(diagnostics){
     window.oldCityStats=()=>({...view.metrics(),fps,mode,meters:state.distance,x:state.x,lane:state.lane-1,y:state.y,

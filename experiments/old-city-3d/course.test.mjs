@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {fresh,step,action} from './course.js';
 import {tunes,STEP,LANE,surfaceAt,vehicleKind} from './motion.js';
 import {steer,observation} from './test-driver.mjs';
@@ -12,6 +14,20 @@ import {nextBeat} from './road-plan.js';
 import {worldIds,worlds,districtAt,mapAt,hazardProgress} from './worlds.js';
 
 const seeded=n=>()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+test('all seven catalog costumes have different skinned geometry and an animated magnet grip',()=>{
+ const scope={window:{}};
+ runInNewContext(readFileSync(new URL('../../js/runner-characters.js',import.meta.url),'utf8'),scope);
+ const list=scope.window.LootLinguaRunnerCharacters.list,counts=new Set();
+ assert.equal(list.length,7);
+ for(const character of list){
+   const h=explorer(character),mesh=h.root.children[0],s=fresh({random:seeded(4)});
+   counts.add(mesh.geometry.attributes.position.count);
+   h.pose(s,.016);const first=h.grip.getWorldPosition(new Vector3());s.phase+=1.8;h.pose(s,.016);
+   assert.ok(h.grip.getWorldPosition(new Vector3()).distanceTo(first)>.015,character.id);
+   assert.equal(mesh.isSkinnedMesh,true);mesh.geometry.dispose();mesh.material.dispose();mesh.skeleton.dispose();
+ }
+ assert.equal(counts.size,7);
+});
 function blank(extra={}){const s=fresh({random:seeded(7),...extra});s.entities.length=0;s._nextRowAt=Infinity;return s;}
 function advance(s,sec){for(let n=0;n<Math.round(sec/STEP);n++)step(s,STEP);}
 function truck(s,lane,z,variant,velocity=0){const e={kind:'obstacle',obstacleType:'train',id:999+s.entities.length,z,lane,variant,length:variant==='sand'?12:11,velocity,resolved:false};s.entities.push(e);return e;}

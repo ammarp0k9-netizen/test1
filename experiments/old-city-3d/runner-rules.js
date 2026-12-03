@@ -253,6 +253,12 @@ function fillRoad(s){
     const indoor=passage && depth>=-20 && depth<passage.length+10;
     const beat=nextBeat(s,world,indoor);
     spawnRoadBeat(s,world,z,beat,indoor);
+    let occupied=0;
+    for(let i=s.entities.length-1;i>=0 && s.entities[i].row===s._row;i--){
+      const e=s.entities[i];if(e.kind==='obstacle')occupied|=1<<e.lane;
+    }
+    s._emptyRuns??=[0,0,0];
+    for(let l=0;l<3;l++)s._emptyRuns[l]=occupied&(1<<l)?0:s._emptyRuns[l]+1;
     s._nextRowDistance+=beat.gap;
   }
 }
@@ -265,42 +271,49 @@ function fitsObstacle(s,lane,at,length,space,plannedAction=false){
 }
 function encounter(s,world,z,plan,indoor){
   const biome=mapAt(s,z),row=s._row+1,previous=s._escapeLane;
-  const pressure=world>290 && plan.phase==='pressure' && ['hurdles','channel'].includes(plan.beat) && row>=(s._challengeDue||0);
-  const wide=!pressure && !indoor && ['volcano','harbor','desert','forest'].includes(biome) && row>=(s._signatureDue[biome]||3) && ['hurdles','guide','channel'].includes(plan.beat);
+  const wide=!indoor && ['volcano','harbor','desert','forest'].includes(biome) && row>=(s._signatureDue[biome]||3) && ['hurdles','guide','channel'].includes(plan.beat);
+  const stale=s._emptyRuns?.some(n=>n>=2);
+  const pressure=world>55 && row>=(s._challengeDue||3) && !['pair','chase','scout','transfer'].includes(plan.beat) &&
+    (stale || plan.phase!=='recovery'||row>=(s._challengeDue||3)+2);
   if(!wide&&!pressure)return false;
   const speed=Math.min(MAX_SPEED,BASE_SPEED+world/70),variant=s._challengeIndex||0;
   const route=wide?previous:previous===1?(plan.turn>0?2:0):1;
   const primary=wide?worlds[biome].action:variant%2?'duckwall':'low';
-  const kinds=[0,1,2].map(l=>wide||l===route?primary:'wall');
-  if(!wide && variant%4===2)kinds[previous]='duckwall';
-  if(!wide && !indoor && variant%4===1)kinds[previous]='train';
+  const flanks=[['duckwall','train'],['train','wall'],['low','duckwall'],['train','train'],['wall','overhead'],['duckwall','low']];
+  const pair=flanks[variant%flanks.length];
+  const kinds=[0,1,2].map(l=>{
+    if(wide||l===route)return primary;
+    const flank=pair[Number(l===previous)];
+    return indoor && flank==='train'?'duckwall':flank;
+  });
   // Validate all three footprints together, including takeoff, landing and the
   // corridor used to change lanes. Never install part of a mandatory pattern.
-  const cruise=2+plan.difficulty*2;
+  const cruise=4.8+plan.difficulty*7.4, coach=variant%flanks.length===3||variant%flanks.length===1;
+  const bodyLength=coach?13.4:6.4;
   let at=z+2;
   for(;at<=z+17;at+=3){
     if(s.gate && z<s.gate.z && at+15>s.gate.z-31)return false;
     if(mapAt(s,at)!==biome)return false;
-    if(kinds.some((k,l)=>!fitsObstacle(s,l,at,k==='train'?at*cruise/speed+6.4:1,actionSpace(k,speed),true)))continue;
+    if(kinds.some((k,l)=>!fitsObstacle(s,l,at,k==='train'?3+bodyLength:1,actionSpace(k,speed),true)))continue;
     if(s.entities.some(e=>e.kind==='obstacle' && [previous,route].includes(e.lane) &&
       e.z+(e.length||0)>at-speed*.68 && e.z<at))continue;
     break;
   }
   if(at>z+17)return false;
-  const positions=kinds.map(k=>k==='train'?at+at*cruise/speed:at);
+  const positions=kinds.map((k,l)=>k==='train'?at+(l===previous?3:0):at);
   for(let l=0;l<3;l++){
     const kind=kinds[l],space=actionSpace(kind,speed);
     allocate(s,{kind:'obstacle',obstacleType:kind,lane:l,z:positions[l],row,length:0,routeLane:route,
       requiredRow:true,wide,signature:wide?biome:null,before:space.before,after:space.after,pace:plan.phase,
-      ...(kind==='train'?{variant:'closed',velocity:-cruise,convoy:true}:{})});
+      ...(kind==='train'?{variant:'closed',coach,velocity:-cruise,convoy:true}:{})});
   }
   s._nextRowDistance+=at-z;
   reserve(s,route,world+at-z-9,world+at-z+plan.gap+3);
   for(const f of [-1,0,1])allocate(s,{kind:'coin',lane:route,z:at+f*speed*.105,row,
     height:primary==='low'?(f?1.32:1.56):.22,requires:primary==='low'?'jump':'slide'});
   s._escapeLane=route;s._row=row;
-  if(wide){s._signatureDue[biome]=row+8;s._challengeDue=row+3;}
-  else{s._challengeIndex=variant+1;s._challengeDue=row+4;}
+  if(wide){s._signatureDue[biome]=row+8;s._challengeDue=row+2;}
+  else{s._challengeIndex=variant+1;s._challengeDue=row+(world<210?3:2);}
   return true;
 }
 function spawnRoadBeat(s,world,z,plan,indoor){
@@ -355,7 +368,7 @@ function spawnRoadBeat(s,world,z,plan,indoor){
       at+=Math.min(5,plan.gap*.24);
       if(!fitsObstacle(s,lane,at,length,space)){
         if(plan.phase==='recovery'||kind==='wall')continue;
-        kind='wall';space=actionSpace(kind,arrivalSpeed);
+        kind='overhead';space=actionSpace(kind,arrivalSpeed);
         if(!fitsObstacle(s,lane,at,length,space))continue;
       }
     }

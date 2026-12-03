@@ -175,12 +175,29 @@ function forest(b,i,d,alt,r){
 }
 function summit(b,i,d,alt,r){
   for(const s of [-1,1]){
+    if(alt){
+      // Continuous glacier with a recessed blue crevasse. Share edge
+      // heights between consecutive 18 m chunks, including the wrap.
+      const section=[[4.82,-.58],[6.4,-1.08],[8.0,-1.53],[8.55,-3.65],[9.24,-3.82],[9.85,-1.72],[15,-2.32],[22,-1.50],[38,.05],[65,.6]];
+      const vertex=(k,z)=>{
+        const [x,y]=section[k],a=(i*18-z)*Math.PI/72;
+        return [s*(x+.29*Math.sin(a*4+k)),y+.31*Math.sin(3*a+k*.6),z];
+      };
+      for(let k=0;k<section.length-1;k++)for(const z of [-9,-3,3]){
+        const a=vertex(k,z),c=vertex(k,z+6),e=vertex(k+1,z+6),f=vertex(k+1,z);
+        const color=['#c4dbe0','#abd0db','#76acbf','#4e91a8','#81b9c9','#b6d8df','#d2e4e7','#bbd5dd','#d0e1e3'][k];
+        if(s>0){b.triangle(a,c,f,color);b.triangle(c,e,f,color);}
+        else{b.triangle(a,f,c,color);b.triangle(c,f,e,color);}
+      }
+    }
     if(!alt)b.oval(s*11,-.32,0,19,4.2,22,'#c4d9dc');
     for(let j=0;j<3;j++){
       const x=s*(alt?6.0+r()*2:9+r()*5),z=-7+6*j,h=3+r()*5;
       if(alt){
-        b.cylinder(x,-4+h*.18,z,.45,1.4,h,'#78b5c8',5,.13,s*.55,s*.16);
-        b.cylinder(x+s*2,-2.3,z,1.45,2.1,4.4,'#7e9eae',6);
+        const tilt=s*(.16+.045*j),height=1.62+h*.18;
+        b.cylinder(x,-1.51,z,.24,1.04,height,'#84bfce',5,.18,s*.55,tilt);
+        b.oval(x+s*3.7,-1.78,z,3.9,.72,4.7,'#a5d4df',.12,.3,tilt);
+        if(d)beam(b,x+s*3.9,-1.43,z-.67,x+s*3.38,-1.44,z+.78,.058,'#76aebf');
       }else{
         const yaw=r()*2, join=h*.64,neck=h*.54*.36;
         b.cylinder(x,join*.5,z,neck,h*.54,join,'#728695',6,0,yaw);
@@ -296,6 +313,25 @@ function harbor(b,i,d,alt,r){
 }
 function neon(b,i,d,alt,r){
   for(const s of [-1,1]){
+    // Joined podiums hide the horizon slit. Set back towers at street level
+    // and keep the low service quarter below the elevated guideway.
+    const deck=alt?-7.32:0,front=s*(alt?8.05:8.86),podiumWidth=alt?4.35:5.18;
+    for(let n=0;n<3;n++){
+      const z=-6+n*6,height=alt?4.02+((i+2*n)%4)*.44:2.9+((i+n)%3)*1.15;
+      const cx=front+s*(n%2)*.25,face=cx-s*podiumWidth*.5;
+      b.box(cx,deck+height/2,z,podiumWidth,height,6.04,n%2?'#514a62':'#43445b');
+      b.box(cx,deck+height,z,podiumWidth+.17,.14,6.02,'#62617b');
+      b.box(face-s*.04,deck+height*.65,z,.10,.27,4.73,n%2?'#538899':'#94749b');
+      if(d){b.box(cx+s*.35,deck+height+.22,z+.97,1.06,.46,1.21,'#67667b');
+        if(alt){b.box(cx,deck+height+.09,z-.92,2.16,.16,1.42,'#74889a');b.box(cx,deck+height+.18,z-.92,.073,.045,1.4,'#446477');}
+        for(const dz of [-1.7,0,1.7])b.box(face-s*.07,deck+.8,z+dz,.08,.76,.91,'#73788d');}
+    }
+    b.box(s*18,deck+2.10,-.1,9.4,4.2,18.2,'#4d475e');
+    if(alt){
+      b.box(s*5.32,-6.84,0,2.91,1.01,18,'#555267');
+      for(const z of [-6,0,6])b.box(s*5.36,-6.32,z,.07,.04,2.7,'#76abac');
+      b.box(s*22,deck+3.25,4,5,6.5,6,'#51475c');
+    }
     const x=s*(alt?10.4:7.2),h=6+r()*12,base=alt?-11:0,width=3+r()*2;
     const facade=x-s*(width*.5+.025);
     b.box(x,base+h*.5,0,width,h,7.1,'#39384f');
