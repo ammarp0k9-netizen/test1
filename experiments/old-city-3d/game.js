@@ -3,6 +3,7 @@ import {action,fresh,step,STEP} from './course.js';
 
 import {createCoinAudio,createQuestionSpeech} from './runner-audio.js';
 import {recoveryPreview} from './recovery-preview.js';
+import {worlds,districtAt} from './worlds.js';
 import {sandboxVault,TREASURE_TYPES} from './demo-vault.js';
 const $=id=>document.getElementById(id);
 const game=$('game'),canvas=$('scene'),quality=$('quality'),panel=$('panel');
@@ -20,12 +21,29 @@ quality.value=selected;
 let storage;try{storage=sessionStorage;}catch{}
 const vault=sandboxVault(storage), params=new URLSearchParams(location.search);
 let assist=true,runId='',lastQuestion=null,lastChoice=-1,noticeUntil=0,noticeText='',lastHearts=-1;
+const catalog=window.LootLinguaRunnerMaps, mapSelect=$('map-select'), rotation=$('map-rotation');
+for(const map of catalog.maps)mapSelect.add(new Option(map.name,map.id));
+try{
+  const pref=JSON.parse(localStorage.getItem('lootlingua:3d:map')||localStorage.getItem('lootlingua.runner.map.v1')||'{}');
+  mapSelect.value=catalog.get(pref.mapId).id;rotation.checked=pref.rotate===true;
+}catch{}
+if(Object.hasOwn(worlds,params.get('map')))mapSelect.value=params.get('map');
+function readyMap(){
+  const map=catalog.get(mapSelect.value);
+  $('title').textContent=map.name;$('detail').textContent=map.description;
+  $('context').textContent='Gate Runner';$('primary').firstChild.textContent='ابدأ الجري ';
+}
+function selectMap(){
+  try{localStorage.setItem('lootlingua:3d:map',JSON.stringify({mapId:mapSelect.value,rotate:rotation.checked}));}catch{}
+  state=beginRound();readyMap();view?.render(state,0,true,true);
+}
+mapSelect.onchange=rotation.onchange=selectMap;
 function beginRound(){
   let seed=diagnostics&&params.has('seed')?Number(params.get('seed'))>>>0:null;
   const random=seed===null?Math.random:()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   runId=globalThis.crypto?.randomUUID?.()||'city-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   lastQuestion=null;lastChoice=-1;lastHearts=-1;lastHint=0;noticeUntil=0;noticeText='';
-  const s=fresh({random,autoRecovery:assist});s.chestsEnabled=vault.available();return s;
+  const s=fresh({random,autoRecovery:assist,mapId:mapSelect.value,rotateMaps:rotation.checked});s.chestsEnabled=vault.available();return s;
 }
 function toast(text,ms=1700){noticeText=text;noticeUntil=state.elapsed+ms;}
 function showVault(){
@@ -46,7 +64,8 @@ function processEvents(){
     if(e.type==='vehicle-warning')audio.horn(e.side,e.coach);
     if(e.type==='magnet')toast('المغناطيس يجذب العملات',1400);
     if(e.type==='gate')toast(e.correct?'إجابة صحيحة':'المعنى الصحيح · '+e.correctMeaning);
-    if(e.type==='map-arrival')toast(state.mapId==='viaduct'?'جسر القناطر':'سوق المدينة');
+    if(e.type==='map-arrival')toast(catalog.get(state.mapId).name);
+    if(e.type==='district' && noticeUntil<=state.elapsed)toast(worlds[e.mapId].district,1250);
     if(e.type==='chest'){
       const r=vault.collect(runId,e);state.chestsEnabled=vault.available();
       toast(r.reason?'تعذّر إيداع الصندوق التجريبي':vault.list().length===4?'جُمِع الصندوق · امتلأت الخزنة':'جُمِع صندوق '+TREASURE_TYPES[e.kind].label+' تجريبي');
@@ -85,7 +104,7 @@ function score(force=false){
   }
   if(hintsOn && mode==='play' && !state.gate && state.elapsed>lastHint+4100 && noticeUntil<=state.elapsed){
     const e=state.entities.find(e=>e.kind==='obstacle'&&e.lane===state.lane&&e.z>7&&e.z<13&&!e.resolved);
-    if(e){const h=e.obstacleType==='train'?({sand:'اصعد على حمولة الرمل',deck:'اقفز إلى السطح الخشبي',closed:'غيّر الحارة',bus:'اصعد إلى سقف الباص من المنحدر',car:'اصعد من لوح السيارة'})[e.variant]:e.obstacleType==='low'?'اقفز فوق الحاجز':e.obstacleType==='wall'?'تجاوز العربة من الجانب':'تدحرج تحت العارضة';toast(h,680);lastHint=state.elapsed;}
+    if(e){const h=e.signature?worlds[e.signature].hint:e.obstacleType==='train'?({sand:'اصعد على منحدر الحمولة',deck:'اقفز إلى سطح المركبة',closed:'غيّر الحارة',bus:'اصعد إلى السقف من المنحدر',car:'اصعد من لوح المركبة'})[e.variant]:e.obstacleType==='low'?'اقفز فوق الحاجز':e.obstacleType==='wall'?'تجاوز العائق من الجانب':'تدحرج تحت العارضة';toast(h,680);lastHint=state.elapsed;}
   }
   if(lastHearts!==state.hearts){$('hearts').textContent='♥'.repeat(state.hearts)+'♡'.repeat(3-state.hearts);lastHearts=state.hearts;}
   const g=state.gate;
@@ -108,12 +127,13 @@ function show(next){
   $('settings').hidden=active;
   $('options').hidden=next!=='paused'&&next!=='over';$('vault').hidden=true;
   if(!active){$('question').hidden=true;$('feedback').hidden=true;$('magnet-meter').hidden=true;}
+  $('map-options').hidden=!initial;if(initial)readyMap();
   panel.hidden=active;$('score').hidden=initial;$('pause').hidden=!active;
   $('again').hidden=next!=='paused';$('quality-wrap').hidden=active;
   $('full').hidden=!supportsFull || (active && coarse.matches);
   if(active){canvas.focus({preventScroll:true});return;}
   if(next==='paused'||next==='over'){
-    $('context').textContent='المدينة القديمة';
+    $('context').textContent=catalog.get(state.mapId).name;
     $('title').textContent=next==='paused'?'استراحة قصيرة':'انتهت الجولة';
     $('detail').textContent=next==='paused'?'يمكنك تغيير الجودة ثم متابعة الجري.':Math.floor(state.distance)+' م · '+state.coins+' عملات · إجابات صحيحة '+state.answers.filter(a=>a.correct).length+' / '+state.answers.length;
     $('primary').firstChild.textContent=next==='paused'?'تابع الجري ':'العب مجددًا ';
@@ -158,7 +178,7 @@ function openHelp(){
   panel.hidden=true;$('score').hidden=true;$('question').hidden=true;$('feedback').hidden=true;
   $('preview-controls').hidden=false;$('settings').hidden=true;$('quality-wrap').hidden=true;
   preview ||= recoveryPreview(view,(title,description)=>{$('example-status').textContent=title+' · '+description;});
-  syncHelp();preview.open(assist);$('example-close').focus({preventScroll:true});
+  syncHelp();preview.open(assist,state.mapId);$('example-close').focus({preventScroll:true});
 }
 function closeHelp(){
   preview?.close();$('preview-controls').hidden=true;show(returnMode);view.render(state,0,returnMode==='ready',true);score(true);
@@ -175,7 +195,7 @@ $('settings').onclick=openHelp;$('preview-open').onclick=openHelp;
 $('help-on').onclick=()=>setHelp(true);$('help-off').onclick=()=>setHelp(false);
 $('example-next').onclick=()=>preview.next();$('example-close').onclick=closeHelp;
 $('vault-toggle').onclick=()=>{const el=$('vault');el.hidden=!el.hidden;if(!el.hidden)showVault();};
-$('exit').onclick=()=>{cancelAnimationFrame(frame);state=beginRound();show('ready');$('title').textContent='المدينة القديمة';$('context').textContent='Gate Runner';$('detail').textContent='اركض بين الأقواس واختر معاني الكلمات.';$('primary').firstChild.textContent='ابدأ الجري ';view.render(state,0,true,true);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});};
+$('exit').onclick=()=>{cancelAnimationFrame(frame);state=beginRound();show('ready');view.render(state,0,true,true);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});};
 quality.onchange=()=>{view?.setQuality(quality.value);resize();};
 function playerInput(key){
   const accepted=action(state,key);
@@ -223,13 +243,13 @@ try {
     window.oldCityStats=()=>({...view.metrics(),fps,mode,meters:state.distance,x:state.x,lane:state.lane-1,y:state.y,
       roll:state.roll,ground:state.ground,grounded:state.grounded,dizzy:state.elapsed<state.dizzyUntil,diving:state.diving,velocity:state.vy,turn:state.turn,
       surface:state.support?.variant||'stone',speed:state.speed,hearts:state.hearts,coins:state.coins,hit:state.hit,
-      clock:state.elapsed,area:state.mapId,daylight:state.daylight,answers:state.answers.length,
+      clock:state.elapsed,area:state.mapId,district:districtAt(state.distance,state.mapEntry),daylight:state.daylight,answers:state.answers.length,
       gate:state.gate?{at:state.gate.z,correct:state.gate.correctLane,locked:state.gate.entryLane!=null}:null,
       tunnel:(state.gate||state.mapTunnel)?.z??null,entities:state.entities.filter(e=>e.kind==='obstacle').map(e=>({z:e.z,lane:e.lane,kind:e.obstacleType,variant:e.variant,length:e.length,velocity:e.velocity||0,route:e.routeLane,gate:e.gateBarrier,row:e.row}))});
   }
 } catch(error){
   console.error(error);
-  $('title').textContent='تعذّر عرض المدينة';
+  $('title').textContent='تعذّر عرض المسار';
   $('detail').textContent='تحتاج هذه التجربة إلى WebGL. فعّل تسريع الرسومات في المتصفح ثم أعد المحاولة.';
   $('primary').firstChild.textContent='إعادة المحاولة ';$('primary').onclick=()=>location.reload();
   $('quality-wrap').hidden=true;document.querySelector('.hint').hidden=true;

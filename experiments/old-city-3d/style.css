@@ -7,6 +7,13 @@ button,select{font-size:inherit;cursor:pointer}
  radial-gradient(circle at 32% 17%,#fff3c6 0 2.9vmin,rgba(255,225,168,.72) 3.05vmin,rgba(255,222,168,.15) 6.8vmin,transparent 17vmin),
  linear-gradient(180deg,#75a4b6 0%,#b9c9c4 24%,#f1cfad 48%,#f4cfac 76%);}
 #game:fullscreen{height:100%;width:100%}
+#game[data-biome]:not([data-biome=classic]){background:linear-gradient(180deg,var(--world-sky),var(--world-fog) 55%,var(--world-fog))}
+#game[data-biome=neon]::after{opacity:.26;background:radial-gradient(ellipse at 70% 47%,#bb76bc 0%,transparent 45%)}
+#game[data-biome=volcano]::after{opacity:.4;background:radial-gradient(ellipse at 33% 43%,#e58b65 0%,transparent 46%)}
+#map-options{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:0 0 13px;color:#fff2db;font-size:14px}
+.map-choice,.map-rotation{display:inline-flex;align-items:center;gap:7px}
+.map-choice select{max-width:47vw;padding:5px 9px;border:1px solid #baa883;border-radius:7px;background:#233d40;color:#fff2d9;font:inherit}
+.map-rotation{cursor:pointer}.map-rotation input{width:17px;height:17px;accent-color:#eabf7e}
 #scene,.shade{position:absolute;inset:0;width:100%;height:100%;display:block}
 #scene{touch-action:none;outline:none}
 .shade{pointer-events:none;background:linear-gradient(0deg,rgba(26,39,40,.81),rgba(35,47,46,.37) 22%,transparent 49%,transparent 79%,rgba(38,54,56,.19));transition:opacity .2s}

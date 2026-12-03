@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#263c3c">
-<title>المدينة القديمة · LootLingua</title>
+<title>Gate Runner 3D · LootLingua</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<main id="game" data-mode="ready" aria-label="جري المدينة القديمة">
-  <canvas id="scene" aria-label="مسار المدينة القديمة ثلاثي الأبعاد" tabindex="0"></canvas>
+<main id="game" data-mode="ready" aria-label="لعبة الجري بين الخرائط">
+  <canvas id="scene" aria-label="مسار الجري ثلاثي الأبعاد" tabindex="0"></canvas>
   <div class="shade" aria-hidden="true"></div>
   <header>
     <div class="brand"><span class="seal" aria-hidden="true"><i></i></span><span dir="ltr">LootLingua</span></div>
@@ -34,6 +34,10 @@
     <p id="eyebrow"><i></i><span id="context">تجربة الجري ثلاثية الأبعاد</span></p>
     <h1 id="title">المدينة القديمة</h1>
     <p id="detail">اركض بين الأقواس، واجمع عملات السوق.</p>
+    <div id="map-options">
+      <label class="map-choice">الخريطة <select id="map-select"></select></label>
+      <label class="map-rotation"><input id="map-rotation" type="checkbox"> التنقّل بين الخرائط</label>
+    </div>
     <div class="actions"><button type="button" id="primary">ابدأ الجري <b aria-hidden="true">←</b></button><button type="button" id="again" hidden>من البداية</button></div>
     <div id="options" hidden><button type="button" id="preview-open">معاينة مساعدة الاصطدام</button><button type="button" id="vault-toggle">خزنة التجربة</button><button type="button" id="exit">خروج</button></div>
     <div id="vault" hidden></div>
@@ -50,6 +54,7 @@
   <span class="sr" id="notice" aria-live="polite"></span>
 </main>
 <script src="../../js/runner-characters.js"></script>
+<script src="../../js/runner-maps.js"></script>
 <script type="module" src="./game.js"></script>
 </body>
 </html>

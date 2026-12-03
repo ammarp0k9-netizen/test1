@@ -42,30 +42,39 @@ export function createCoinAudio() {
       if (context?.state === 'suspended') void context.resume().catch(() => {});
     } catch { /* Audio is optional; gameplay never waits for it. */ }
   }
-  let airBuffer=null,lastSwipe=-1;
+  const swishes=new Map();let lastSwipe=-1,swipeVoice=null,swipeIndex=0;
+  function makeSwish(motion){
+    const duration=motion==='jump'?.21:motion==='down'?.17:.15;
+    const sample=context.createBuffer(1,Math.ceil(context.sampleRate*duration),context.sampleRate);
+    const values=sample.getChannelData(0),rate=context.sampleRate;
+    let seed=motion==='down'?431:motion==='jump'?197:89,warm=0,body=0,silk=0,phase=0;
+    for(let i=0;i<values.length;i++){
+      const t=i/values.length,seconds=i/rate;
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      const white=seed/2147483648-1;
+      warm+=(white-warm)*(1-Math.exp(-2*Math.PI*790/rate));
+      body+=(warm-body)*(1-Math.exp(-2*Math.PI*185/rate));
+      silk+=(white-silk)*(1-Math.exp(-2*Math.PI*2050/rate));
+      const attack=1-Math.exp(-seconds/.012),tail=(1-t)**2;
+      const puff=Math.exp(-((t-.30)**2)/.045), brush=Math.exp(-((t-.53)**2)/.035);
+      phase+=2*Math.PI*(motion==='jump'?146+75*t:motion==='down'?170-75*t:169-54*t)/rate;
+      values[i]=attack*tail*(puff*((warm-body)*.94+.043*Math.sin(phase))+brush*(silk-warm)*.60);
+    }
+    return sample;
+  }
   function whoosh(direction,motion='lane'){
     if(!enabled || closed || context?.state!=='running')return;
-    const now=context.currentTime,duration=motion==='jump'?.19:motion==='down'?.14:.18;
+    const now=context.currentTime;
     if(now-lastSwipe<.035)return;
+    if(swipeVoice && now-lastSwipe<.15)swipeVoice.gain.setTargetAtTime(0,now,.015);
     lastSwipe=now;
-    if(!airBuffer){
-      airBuffer=context.createBuffer(1,Math.ceil(context.sampleRate*.30),context.sampleRate);
-      const samples=airBuffer.getChannelData(0);let seed=91,soft=0;
-      for(let i=0;i<samples.length;i++){
-        seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-        soft=.87*soft+.13*(seed/2147483648-1);samples[i]=soft*2.2;
-      }
-    }
-    const voice=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
-    voice.buffer=airBuffer;filter.type='lowpass';filter.Q.value=.45;
-    filter.frequency.setValueAtTime(540,now);filter.frequency.exponentialRampToValueAtTime(motion==='down'?1250:2000,now+.057);
-    filter.frequency.exponentialRampToValueAtTime(650,now+duration);
-    gain.gain.setValueCurveAtTime(new Float32Array([0,.040,.093,.125,.11,.077,.044,.019,.005,0]),now,duration);
-    const pan=context.createStereoPanner?.();
-    voice.connect(filter);filter.connect(gain);
-    if(pan){pan.pan.setValueAtTime(-direction*.12,now);pan.pan.linearRampToValueAtTime(direction*.40,now+duration);gain.connect(pan);pan.connect(master);}else gain.connect(master);
-    voices.add(voice);voice.onended=()=>{voices.delete(voice);voice.disconnect();filter.disconnect();gain.disconnect();pan?.disconnect();};
-    voice.start(now,(now%1)*.065,duration);
+    if(!swishes.has(motion))swishes.set(motion,makeSwish(motion));
+    const voice=context.createBufferSource(),gain=context.createGain(),pan=context.createStereoPanner?.();
+    voice.buffer=swishes.get(motion);voice.playbackRate.value=1+[0,.034,-.023,.015][swipeIndex++%4];
+    gain.gain.value=.81;swipeVoice=gain;voice.connect(gain);
+    if(pan){pan.pan.setValueAtTime(-direction*.10,now);pan.pan.linearRampToValueAtTime(direction*.36,now+.12);gain.connect(pan);pan.connect(master);}else gain.connect(master);
+    voices.add(voice);voice.onended=()=>{if(swipeVoice===gain)swipeVoice=null;voices.delete(voice);voice.disconnect();gain.disconnect();pan?.disconnect();};
+    voice.start(now);
   }
   function horn(side,coach){
     if(!enabled || closed || context?.state!=='running')return;

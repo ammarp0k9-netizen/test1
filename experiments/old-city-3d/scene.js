@@ -7,6 +7,13 @@ import {streetShade} from './sunlight.js';
 import {LANE,UNIT,vehicleKind} from './motion.js';
 import {trafficGeometry,paintMagnetIcon} from './traffic.js';
 import {harbour} from './harbour.js';
+import {worlds,mapAt,districtAt,beamPower,hazardProgress} from './worlds.js';
+import {landscape,horizon} from './landscapes.js';
+import {worldVehicle,worldTunnel,worldHazard} from './world-props.js';
+import {lavaField} from './lava.js';
+import {atmosphere} from './atmosphere.js';
+import {roadMaterial} from './road-surface.js';
+import {fissures} from './fissure.js';
 
 export const levels={
   turbo:{dpr:.84,pixels:480000,far:61,detail:0},
@@ -34,6 +41,11 @@ export function createView(canvas,palette,quality) {
   const distantRoad=new T.Mesh(new T.PlaneGeometry(9.9,104).rotateX(-Math.PI/2),new T.MeshLambertMaterial({color:0xc9a386}));
   distantRoad.position.set(0,-.06,-97);scene.add(distantRoad);
   const sea=harbour();scene.add(sea.mesh);
+  let lava=null;
+  const cracks=fissures();scene.add(cracks.group);
+  const air=atmosphere();scene.add(air.mesh);
+  const skylines=new Map([['classic',distanceLayer.geometry]]);
+  let displayedMap='';
   const shade=streetShade();scene.add(shade.mesh);
   const hero=explorer(palette);scene.add(hero.root);
   const blobs=new T.MeshBasicMaterial({map:blobTexture(),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
@@ -63,11 +75,11 @@ export function createView(canvas,palette,quality) {
     m.visible=false;scene.add(m);return m;
   });
   const dummy=new T.Object3D();
-  const blocks=[],templates=new Map();
+  const blocks=[],templates=new Map(),roads=new Map();
   // Only visible blocks are constructed. Keep bounded templates for repeated streets.
-  function template(id,detail,region){
-    const key=id+'-'+detail+region;
-    if(!templates.has(key))templates.set(key,cityBlock(id,detail,region).geometry);
+  function template(id,detail,map,district){
+    const key=id+'-'+detail+map+district;
+    if(!templates.has(key))templates.set(key,map==='classic'?cityBlock(id,detail,district?'viaduct':'market').geometry:landscape(map,id,detail,district));
     return templates.get(key);
   }
   function configureBlocks(){
@@ -102,6 +114,19 @@ export function createView(canvas,palette,quality) {
     dummy.updateMatrix();mesh.setMatrixAt(mesh.count++,dummy.matrix);
   }
   const keys=Object.keys(pools);
+  function themed(id,kind){
+    if(id==='classic' && !kind.startsWith('signature'))return pools[kind];
+    const key=id+'/'+kind;
+    if(!pools[key]){
+      let geometry;
+      if(kind==='tunnel'||kind==='portal')geometry=worldTunnel(id,kind==='portal');
+      else if(['signature','signatureBase','trolley','hoist','cart','awning','crossbar','barrier'].includes(kind))geometry=worldHazard(id,kind);
+      else geometry=worldVehicle(id,kind);
+      const mesh=new T.InstancedMesh(geometry,surface,64);mesh.count=0;mesh.frustumCulled=false;
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(mesh);pools[key]=mesh;keys.push(key);
+    }
+    return pools[key];
+  }
   const dust=Array.from({length:24},()=>({birth:-10000,life:1}));let dustCursor=0,lastStep=0,lastLand=0,lastGate=null;
   const prints=Array.from({length:6},()=>({birth:-10000}));let printCursor=0,renderedRound=null;
   const labelCanvas=document.createElement('canvas');labelCanvas.width=768;labelCanvas.height=80;
@@ -121,31 +146,57 @@ export function createView(canvas,palette,quality) {
       for(const p of prints)p.birth=-10000;
       for(const p of dust)p.birth=-10000;
     }
-    shade.mesh.visible=s.mapId!=='viaduct';
-    if(shade.mesh.visible)shade.scroll(s.distance);
     const cfg=levels[quality], first=Math.floor((s.distance+BLOCK/2)/BLOCK)-1;
     const passage=s.gate||s.mapTunnel, night=1-s.daylight;
     nightUniform.value=night;
-    let heldRegion=s.mapId;
-    const transition=!!passage?.destination && passage.destination!==heldRegion;
-    const boundary=transition?Math.max(-14,Math.min(157,passage.z+passage.length-40)):157;
-    const near=heldRegion==='viaduct'?-14:boundary;
-    const far=heldRegion==='viaduct'?boundary:transition && passage.destination==='viaduct'?157:near;
-    sea.update(s,near,far);
+    const current=s.mapId,theme=worlds[current],changed=current!==displayedMap;
+    const entry=passage?.destination?s.distance+passage.z+passage.length-56:s.mapEntry;
+    const sector=(map,at)=>districtAt(at,passage?.destination && map===passage.mapId?passage.originEntry:entry);
+    shade.mesh.visible=current==='classic' && !sector(current,s.distance);
+    if(shade.mesh.visible)shade.scroll(s.distance);
+    let seaStart=Infinity,seaEnd=-Infinity,lavaStart=Infinity,lavaEnd=-Infinity;
+    for(let n=first;n*BLOCK-s.distance<165;n++){
+      const at=n*BLOCK,ahead=at-s.distance,map=mapAt(s,ahead), district=sector(map,at);
+      if(map==='harbor'||map==='classic'&&district){seaStart=Math.min(seaStart,ahead-9);seaEnd=ahead+9;}
+      if(map==='volcano'&&district){lavaStart=Math.min(lavaStart,ahead-9);lavaEnd=ahead+9;}
+    }
+    sea.update(s,seaStart,seaEnd);
+    if(lavaEnd>lavaStart&&!lava){lava=lavaField();scene.add(lava.mesh);}
+    if(lava)lava.update(s,lavaStart,lavaEnd);
+    air.update(s,quality,ratio,reduced.matches);
+    cracks.begin(s.elapsed);
+    distantRoad.position.z=-(first+Math.ceil(cfg.far/BLOCK)+1.5)*BLOCK+s.distance-52;
     for(let i=0;i<blocks.length;i++){
       const m=blocks[i];if(!m.visible)continue;
       const n=first+i, id=((n%8)+8)%8, ahead=n*BLOCK-s.distance;
-      const region=passage?.destination && ahead>passage.z+passage.length-40?passage.destination:heldRegion;
-      const detail=cfg.detail===2&&ahead>48?1:cfg.detail,key=id+region+detail;
-      if(m.userData.block!==key){m.geometry=template(id,detail,region);m.userData.block=key;}
+      const map=mapAt(s,ahead),district=sector(map,n*BLOCK);
+      const detail=cfg.detail===2&&ahead>48?1:cfg.detail,key=id+map+detail+district;
+      if(m.userData.block!==key){
+        m.geometry=template(id,detail,map,district);m.userData.block=key;
+        const road=map+district;
+        if(!roads.has(road))roads.set(road,roadMaterial(map,district,cracks.slots));
+        m.material=roads.get(road);
+      }
       m.position.z=-ahead;
     }
-    if(Math.abs(lastNight-night)>.005||snap){
+    if(templates.size>54){
+      const active=new Set(blocks.map(b=>b.geometry));
+      for(const [key,g] of templates){if(!active.has(g)){templates.delete(key);g.dispose();}if(templates.size<=40)break;}
+    }
+    if(changed){
+      displayedMap=current;
+      if(!skylines.has(current))skylines.set(current,horizon(current));
+      distanceLayer.geometry=skylines.get(current);
+      const el=canvas.parentElement;el.dataset.biome=current;
+      el.style.setProperty('--world-sky',theme.sky);el.style.setProperty('--world-fog',theme.fog);
+      dayFog.set(theme.fog);nightFog.set(theme.night);distantRoad.material.color.set(theme.road);
+    }
+    if(Math.abs(lastNight-night)>.005||snap||changed){
       lastNight=night;
       const dusk=4*night*(1-night);
       scene.fog.color.copy(dayFog).lerp(nightFog,night).lerp(duskFog,dusk*.68);
       canvas.parentElement.style.setProperty('--dusk',dusk.toFixed(3));
-      floor.material.color.setRGB(.72-night*.55,.56-night*.34,.39-night*.14);
+      floor.material.color.set(current==='classic'?'#dfbc9a':theme.edge).multiplyScalar(1-night*.63);
       hemi.color.copy(dayAmbient).lerp(nightAmbient,night);hemi.intensity=1.91-.31*night;
       sun.color.copy(daySun).lerp(moon,night).lerp(duskSun,dusk*.80);sun.intensity=1.87-.90*night;
       distanceLayer.material.color.setRGB(1-night*.78,1-night*.70,1-night*.54);
@@ -178,17 +229,17 @@ export function createView(canvas,palette,quality) {
       const skip=Math.max(0,Math.floor((-passage.z-10)/8));
       for(let i=skip;i<Math.ceil(passage.length/8);i++){
         const rel=passage.z+i*8;if(rel>132)break;
-        place(pools.tunnel,0,0,-rel,0,1,Math.min(8,passage.length-i*8)/8);
+        place(themed(mapAt(s,rel),'tunnel'),0,0,-rel,0,1,Math.min(8,passage.length-i*8)/8);
       }
     }
     gateVeil.visible=!!s.gate&&!s.gate.resolved;
-    const horizon=s.gate?Math.max(0,Math.min(1,(154-s.gate.z)/30)):1;
-    const gateLift=(1-horizon*horizon*(3-2*horizon))*5.7;
+    const gateReveal=s.gate?Math.max(0,Math.min(1,(154-s.gate.z)/30)):1;
+    const gateLift=(1-gateReveal*gateReveal*(3-2*gateReveal))*5.7;
     if(gateVeil.visible)gateVeil.position.set(0,2.82-gateLift,-s.gate.z-.29);
     signs.visible=!!s.gate && s.gate.z> -8;
     if(signs.visible){
       const gate=s.gate;if(lastGate!==gate.id || snap){drawSigns(gate.options);lastGate=gate.id;}
-      signs.position.set(0,3.52-gateLift,-gate.z+.334);place(pools.portal,0,-gateLift,-gate.z);
+      signs.position.set(0,3.52-gateLift,-gate.z+.334);place(themed(gate.mapId,'portal'),0,-gateLift,-gate.z);
     }
     for(const e of s.entities){
       // Unselected gates have identical opaque interiors. Suppress even the
@@ -226,12 +277,15 @@ export function createView(canvas,palette,quality) {
       }
       if(e.obstacleType==='train'){
         const closed=e.variant==='closed',van=closed&&!e.freight&&e.id%2===0;
-        if(e.coach)place(pools.coach,x,0,z);
+        const map=e.mapId||current;
+        if(map!=='classic')place(themed(map,e.coach?'coach':e.freight?'freight':e.variant),x,0,z);
+        else if(e.coach)place(pools.coach,x,0,z);
         else if(closed && !van)place(pools.truck,x,0,z-e.length/2,0,1,e.length/4.24,1.13);
         else place(pools[van?'van':e.variant],x,0,z);
-        {
+        if(map!=='neon'){
+          const wheelScale=map==='summit'||map==='volcano'?.75:1;
           for(const side of [-1,1])for(const frac of (e.variant==='bus'||e.variant==='car'?[.45,.89]:[.24,.82]))
-            place(pools.wheel,x+side*.86,.36,z-frac*e.length,0,1,1,1,(e.wheelTravel||0)/.34);
+            place(pools.wheel,x+side*.86,.36,z-frac*e.length,0,wheelScale,wheelScale,wheelScale,(e.wheelTravel||0)/.34);
         }
         place(shadowBatch,x+.06,.024,z-e.length*.50,0,2.15,e.length+.2);
         const age=s.elapsed-e.warnedAt;
@@ -243,10 +297,52 @@ export function createView(canvas,palette,quality) {
         }
       }else{
         const type=e.gateBarrier?'punishment':e.obstacleType==='wall'?'cart':e.obstacleType==='low'?'barrier':e.obstacleType==='overhead'?'crossbar':'awning';
-        if(type==='awning' && e.z<0){
+        const map=e.mapId||current;
+        if(e.signature){
+          const speed=s.speed+(s.grounded?(s.support?.velocity||0):s.airCarry);
+          const eta=e.cueSeconds??e.z/Math.max(1,speed);
+          if(map==='volcano'){cracks.show(x,z,eta);continue;}
+          // The motion settles before contact so the cue and hitbox agree.
+          const past=Math.max(0,Math.min(1,-e.z/4));
+          let placedX=x,placedZ=z,y=0,rx=0,sy=1,angle=0;
+          place(themed(map,'signatureBase'),map==='harbor'?0:x,0,z);
+          const cleared=e.clearedAt!=null?Math.max(0,Math.min(1,(s.elapsed-e.clearedAt)/190)):0;
+          if(map==='forest'){
+            const swing=1-hazardProgress(eta,2.12,.87);
+            angle=-1.09*swing;placedX=x+.96*(Math.cos(angle)-1);placedZ=z-.96*Math.sin(angle);
+            // The left end stays on the trunk as the branch swings across the trail.
+            y=.21*swing;
+          }else if(map==='summit'){
+            const slide=1-hazardProgress(eta,1.99,.87);
+            placedX=x+(Math.sign(x)||(e.id%2?1:-1))*2.72*slide;
+            sy=1-cleared*.68;rx=cleared*.21;
+          }
+          else if(map==='desert')y=1.12*(1-hazardProgress(eta,1.90,.87));
+          else if(map==='harbor'){
+            const side=Math.sign(x)||(e.id%2?1:-1);
+            const travel=hazardProgress(eta,2.65,.92);
+            placedX=x+(side*4.18-x)*(1-travel);
+            // Lower only after the load has reached its assigned lane.
+            y=2.07*(1-hazardProgress(eta,1.43,.79));
+            place(themed(map,'trolley'),placedX,0,z);
+            place(themed(map,'hoist'),placedX,5.18,z,0,1,1,Math.max(.055,2.08-y));
+          }
+          else if(map==='neon'){
+            const power=beamPower(e,s.elapsed);if(power<.58)continue;
+            sy=power*(1-past*.72);
+          }else{
+            sy=.24+.76*hazardProgress(eta,1.98,.88);
+            y=2.98*(1-sy);rx=.034*Math.sin(s.elapsed*.004+e.id);
+          }
+          if(e.z>0||type!=='awning')place(themed(map,'signature'),placedX,y,placedZ,angle,1,1,sy,rx);
+          else{
+            const sign=passedSigns[e.lane],alpha=Math.max(0,1+e.z/3.4);
+            if(alpha>0){sign.geometry=themed(map,'signature').geometry;sign.visible=true;sign.position.set(x,y,z);sign.material.opacity=alpha*alpha;}
+          }
+        }else if(type==='awning' && e.z<0){
           const sign=passedSigns[e.lane],alpha=Math.max(0,1+e.z/3.4);
-          if(alpha>0){sign.visible=true;sign.position.set(x,0,z);sign.material.opacity=alpha*alpha;}
-        }else place(pools[type],x,0,z,0,1,1,type==='cart'?1.57:1);
+          if(alpha>0){sign.geometry=themed(map,type).geometry;sign.visible=true;sign.position.set(x,0,z);sign.material.opacity=alpha*alpha;}
+        }else place(e.gateBarrier?pools.punishment:themed(map,type),x,0,z,0,1,1,type==='cart'&&map==='classic'?1.57:1);
         place(shadowBatch,x+.05,.024,z,0,2.12,1.09);
       }
     }
@@ -297,8 +393,9 @@ export function createView(canvas,palette,quality) {
     renderer.render(scene,camera);
   }
   function dispose(){
-    sea.dispose();
-    const geometries=new Set(templates.values()),materials=new Set(),textures=new Set();
+    sea.dispose();lava?.dispose();
+    const geometries=new Set([...templates.values(),...skylines.values()]),materials=new Set(roads.values()),textures=new Set();
+    for(const road of roads.values())textures.add(road.userData.roadTile);
     scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)materials.add(o.material);o.skeleton?.dispose();});
     for(const m of materials){if(m.map)textures.add(m.map);m.dispose();}
     for(const g of geometries)g.dispose();for(const t of textures)t.dispose();renderer.dispose();

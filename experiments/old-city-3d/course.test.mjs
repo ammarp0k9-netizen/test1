@@ -9,11 +9,59 @@ import {explorer} from './explorer.js';
 import {Vector3,Mesh,MeshBasicMaterial,Raycaster} from './vendor/three.module.min.js';
 import {trafficGeometry} from './traffic.js';
 import {nextBeat} from './road-plan.js';
+import {worldIds,worlds,districtAt,mapAt,hazardProgress} from './worlds.js';
 
 const seeded=n=>()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
 function blank(extra={}){const s=fresh({random:seeded(7),...extra});s.entities.length=0;s._nextRowAt=Infinity;return s;}
 function advance(s,sec){for(let n=0;n<Math.round(sec/STEP);n++)step(s,STEP);}
 function truck(s,lane,z,variant,velocity=0){const e={kind:'obstacle',obstacleType:'train',id:999+s.entities.length,z,lane,variant,length:variant==='sand'?12:11,velocity,resolved:false};s.entities.push(e);return e;}
+test('every selectable start retains its district, signature and reserved lane with rotation off',()=>{
+ assert.deepEqual(worldIds,['classic','volcano','forest','summit','desert','harbor','neon']);
+ for(const id of worldIds){
+  const s=fresh({mapId:id,random:seeded(8)});let found=false;
+  assert.equal(s._nextMapAt,Infinity);assert.equal(districtAt(24),false);assert.equal(districtAt(176),true);assert.equal(districtAt(350),false);
+  for(let i=0;i<120*50;i++){
+   if(i%4===0){const key=steer(observation(s));if(key)action(s,key);}
+   step(s,STEP);assert.equal(s.mapId,id);
+   for(const e of s.entities)if(e.signature){
+    assert.equal(e.signature,id);assert.equal(e.obstacleType,worlds[id].action);
+    assert.notEqual(e.lane,e.routeLane);found=true;
+   }
+  }
+  assert.ok(found,id);
+ }
+});
+test('normal and question tunnels conceal rotation, and a tour visits all seven maps',()=>{
+ const s=blank({mapId:'forest',rotateMaps:true,words:[]}),visited=new Set([s.mapId]);
+ for(let i=0;i<6;i++){
+  const from=s.mapId;s._nextMapAt=0;s._outdoorSinceTunnel=9000;step(s,STEP);
+  const t=s.mapTunnel;assert.ok(t && t.z>0);assert.equal(t.mapId,from);assert.equal(s.mapId,from);
+  assert.equal(mapAt(s,t.z+1),from);assert.equal(mapAt(s,t.z+t.length),t.destination);
+  t.z=56-t.length+.33;step(s,STEP);assert.equal(s.mapId,from);
+  advance(s,.05);assert.equal(s.mapId,t.destination);assert.ok(t.z<0 && t.z+t.length>0);
+  visited.add(s.mapId);t.z=-t.length-17;step(s,STEP);assert.equal(s.mapTunnel,null);
+ }
+ assert.equal(visited.size,7);
+ const q=blank({mapId:'harbor',rotateMaps:true});q._mapTime=50000;q._nextMapAt=34000;q._nextGateAt=0;q._random=()=>.26;
+ step(q,STEP);const gate=q.gate;assert.ok(gate?.destination);assert.equal(q.mapId,'harbor');
+ gate.z=56-gate.length+.02;step(q,STEP);assert.equal(q.mapId,gate.destination);assert.ok(gate.z<0&&gate.z+gate.length>0);
+});
+test('hazard timing follows approach time, and ducking, jumping and the dark scanner have distinct outcomes',()=>{
+ for(const speed of [14,23,32]){
+  const s=blank({mapId:'volcano'});s.distance=(speed-14)*70;s.entities.push({kind:'obstacle',signature:'volcano',obstacleType:'low',id:0,lane:0,z:2.12*speed,length:0});
+  step(s,STEP);const e=s.entities[0];assert.equal(hazardProgress(e.cueSeconds,2.05,.78),0);
+  e.z=.77*speed;step(s,STEP);assert.equal(hazardProgress(e.cueSeconds,2.05,.78),1);
+  e.z=speed*1.25;step(s,STEP);assert.equal(hazardProgress(e.cueSeconds,2.05,.78),1);
+ }
+ const contact=(id,move,ms=1000)=>{
+  const s=blank({mapId:id});s.elapsed=ms;
+  s.entities.push({kind:'obstacle',signature:id,obstacleType:worlds[id].action,id:0,lane:1,z:2.0,length:0});
+  if(move)action(s,move);advance(s,.18);return s.hearts;
+ };
+ assert.equal(contact('volcano','jump'),3);assert.equal(contact('volcano','down'),2);
+ assert.equal(contact('harbor','down'),3);assert.equal(contact('harbor','jump'),2);
+ assert.equal(contact('neon',null,2100),3);assert.equal(contact('neon',null),2);
+});
 test('three presets change real acceleration, apex, flight and crossing time',()=>{
  const results=[];
  for(const tuning of Object.values(tunes)){const s=blank({tuning});action(s,'jump');action(s,'right');let peak=0,lane=0;
@@ -68,7 +116,7 @@ test('sample educational deck, committed lane and compulsory wrong crate in all 
 test('sampled long routes preserve state, exercise scheduled gates, region changes and bounded resources',()=>{
  let clean=0;
  for(let seed=1;seed<=16;seed++){
-  const s=fresh({random:seeded(seed)}),areas=new Set(),seen=new Set();let night=false;
+  const s=fresh({random:seeded(seed),rotateMaps:true}),areas=new Set(),seen=new Set();let night=false;
   for(let i=0;i<120*195&&!s.over;i++){
    if(i%3===0){const key=steer(observation(s));if(key)action(s,key);}
    step(s,STEP);areas.add(s.mapId);night||=s.daylight<.15;
@@ -76,7 +124,7 @@ test('sampled long routes preserve state, exercise scheduled gates, region chang
    if(s.support)seen.add(s.support.variant);
   }
   assert.ok(s.distance>4400);assert.ok(s.answers.length>=3);assert.ok(s.answers.every(e=>e.correct));
-  assert.equal(areas.size,2);assert.ok(night&&['bus','car','sand'].some(k=>seen.has(k)));if(s.hearts===3)clean++;
+  assert.ok(areas.size>=2);assert.ok(night&&['bus','car','sand'].some(k=>seen.has(k)));if(s.hearts===3)clean++;
  }
  assert.ok(clean>=4);
 });

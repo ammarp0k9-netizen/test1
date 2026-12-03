@@ -8,8 +8,8 @@ export const recoveryExamples=[
 ];
 // The paused round is never advanced. Drive a disposable round through the
 // production collision code and draw it with the already allocated renderer.
-export function exampleRound(index,assist){
-  const s=fresh({words:[],random:()=>.5,autoRecovery:assist});
+export function exampleRound(index,assist,mapId='classic'){
+  const s=fresh({words:[],random:()=>.5,autoRecovery:assist,mapId});
   s._pool.push(...s.entities.splice(0));s._nextRowAt=s._nextGateAt=s._nextMapAt=Infinity;s.chestsEnabled=false;
   recoveryExamples[index].types.forEach((type,lane)=>{
     const e=s._pool.pop();for(const k of Object.keys(e))delete e[k];
@@ -18,9 +18,9 @@ export function exampleRound(index,assist){
   return s;
 }
 export function recoveryPreview(view,onStatus){
-  let index=0,assist=true,frame=0,round,last=0,acc=0,active=false,status='';
+  let index=0,assist=true,mapId='classic',frame=0,round,last=0,acc=0,active=false,status='';
   function reset(){
-    round=exampleRound(index,assist);last=acc=0;status='';view.render(round,0,true,true);onStatus(recoveryExamples[index].title,'اقتراب');
+    round=exampleRound(index,assist,mapId);last=acc=0;status='';view.render(round,0,true,true);onStatus(recoveryExamples[index].title,'اقتراب');
   }
   function loop(now){
     if(!active)return;
@@ -31,7 +31,7 @@ export function recoveryPreview(view,onStatus){
     view.render(round,dt);
     if(round.elapsed>3350)reset();frame=requestAnimationFrame(loop);
   }
-  return {open(value){assist=value;active=true;reset();cancelAnimationFrame(frame);frame=requestAnimationFrame(loop);},
+  return {open(value,id='classic'){assist=value;mapId=id;active=true;reset();cancelAnimationFrame(frame);frame=requestAnimationFrame(loop);},
     option(value){assist=value;reset();},next(){index=(index+1)%recoveryExamples.length;reset();},
     close(){active=false;cancelAnimationFrame(frame);},resize(){if(active)view.render(round,0,false,true);}};
 }

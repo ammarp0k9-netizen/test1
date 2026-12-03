@@ -45,7 +45,7 @@ try{
         if(baseline){const r=s.next[0];if(r&&r.open!==s.lane)key=s.lane<r.open?'right':'left';}
         else key=testSteer(s);
         if(key){const code=({left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',down:'ArrowDown'})[key];dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true}));}
-        night||=s.daylight<.25;bridge||=s.area==='viaduct';tunnel||=s.tunnel!=null&&s.tunnel<0;
+        night||=s.daylight<.25;bridge||=s.area==='viaduct'||s.area==='classic'&&s.district;tunnel||=s.tunnel!=null&&s.tunnel<0;
         if(elapsed-probe>500){probe=elapsed;draws.push(s.calls);tris.push(s.triangles);resources.push([Math.round(elapsed/1000),s.geometries,s.textures??null]);heap.push(performance.memory?.usedJSHeapSize||0);}
       }
       last=now;if(elapsed<duration*1000){requestAnimationFrame(tick);return;}

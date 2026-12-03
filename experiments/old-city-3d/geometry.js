@@ -17,9 +17,10 @@ export const nightUniform={value:0};
 surface.onBeforeCompile=shader=>{
   shader.uniforms.cityNight=nightUniform;
   shader.vertexShader='attribute float glow; varying float cityGlow;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n cityGlow=glow;');
-  shader.fragmentShader='uniform float cityNight; varying float cityGlow;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vec3(1.0,.54,.19)*cityGlow*cityNight;');
+  shader.fragmentShader='uniform float cityNight; varying float cityGlow;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vec3(1.0,.54,.19)*max(0.,cityGlow)*cityNight+diffuseColor.rgb*max(0.,-cityGlow)*(.38+.72*cityNight);');
 };
-const luminous=new Set(['#ffcc73','#ffbe70','#ffe3a7','#ef8662','#ffe2a0','#374e54','#ffd87a']);
+const luminous=new Set(['#ffcc73','#ffbe70','#ffe3a7','#ef8662','#ffe2a0','#374e54','#ffd87a','#ff9b45']);
+const enamelLights=new Set(['#65e9df','#65ddd7','#64e3db','#5ca8bc','#cf77aa','#f0a0cf','#6ad8d6','#e2fcf3']);
 export class Batch {
   constructor(lowDetail = false) {
     this.lowDetail=lowDetail;
@@ -31,7 +32,7 @@ export class Batch {
     matrix.compose(translation, rotation, size); normalMatrix.getNormalMatrix(matrix);
     const start = this.positions.length / 3;
     const {position, normal} = shape.attributes;
-    color.set(tint);const glow=luminous.has(tint)?1:0;
+    color.set(tint);const glow=luminous.has(tint)?1:enamelLights.has(tint)?-1:0;
     for (let i = 0; i < position.count; i++) {
       pos.fromBufferAttribute(position,i).applyMatrix4(matrix);
       norm.fromBufferAttribute(normal,i).applyMatrix3(normalMatrix).normalize();
@@ -46,6 +47,16 @@ export class Batch {
     }
   }
   box(...args) { this.part(box,...args); }
+  triangle(a,b,c,tint){
+    const start=this.positions.length/3;
+    norm.fromArray(b).sub(pos.fromArray(a)).cross(translation.fromArray(c).sub(pos)).normalize();
+    color.set(tint);
+    for(const point of [a,b,c]){
+      this.positions.push(...point);this.normals.push(norm.x,norm.y,norm.z);
+      this.colors.push(color.r,color.g,color.b);this.glows.push(luminous.has(tint)?1:0);
+    }
+    this.indices.push(start,start+1,start+2);
+  }
   plaster(x,y,z,w,h,d,tint){
     const start=this.positions.length;
     this.box(x,y,z,w,h,d,tint);

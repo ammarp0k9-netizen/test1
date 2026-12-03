@@ -1,6 +1,7 @@
 /* City 3D adaptation of js/runner-engine.js. Prompt decks, gate locks, map rotation, hearts and the chest stream retain the Gate Runner rules. */
 import { input, advanceBody, advanceTraffic, surfaceAt, poseAt, touchingLane, approachAllowed, decorate, initializeBody, bodyClearance } from './motion.js';
 import {nextBeat,reserve,intersects,actionSpace} from './road-plan.js';
+import {worlds,worldIds,mapAt,openSignature} from './worlds.js';
 const LANES = 3, MAX_HEARTS = 3, MAX_ENTITIES = 128, MAX_EVENTS = 16;
 const SPAWN_Z = 130, GATE_SPAWN_Z = 183, BASE_SPEED = 14, MAX_SPEED = 32;
 const NEAR = -15, VEHICLE_EXIT = 0;
@@ -74,7 +75,7 @@ function maybeMapTunnel(state) {
   // Let an imminent question take the next entrance. It may carry the
   // change itself, and the next tunnel always gets an outdoor gap.
   if (hasGateWords(state) && state._nextGateAt - state.elapsed <= MAP_MERGE_WINDOW_MS) return;
-  state.mapTunnel = { kind: 'passage', z: GATE_SPAWN_Z, length: MAP_TUNNEL_LENGTH, mapId: state.mapId, destination: nextMap(state) };
+  state.mapTunnel = { kind: 'passage', z: GATE_SPAWN_Z, length: MAP_TUNNEL_LENGTH, mapId: state.mapId, originEntry:state.mapEntry,destination: nextMap(state) };
 }
 function usable(state) { return state.running && !state.paused && !state.over; }
 function move(state,lane) {
@@ -99,7 +100,7 @@ function sideOccupied(e,z) {
   return e.obstacleType==='train' ? z<=1.1 && z+e.length>-.6 : z<=.65 && z>=-1;
 }
 function lanePathOpen(s,lane) {
-  return !s.entities.some(e=>e.lane===lane && e.kind==='obstacle' && sideOccupied(e,e.z) && (e.obstacleType==='train' ? e.variant==='closed' || surfaceAt(e,-e.z)>s.y+.18 : !clearsObstacle(e.obstacleType,getPose(s))));
+  return !s.entities.some(e=>e.lane===lane && e.kind==='obstacle' && !openSignature(e,s.elapsed) && sideOccupied(e,e.z) && (e.obstacleType==='train' ? e.variant==='closed' || surfaceAt(e,-e.z)>s.y+.18 : !clearsObstacle(e.obstacleType,getPose(s))));
 }
 function clearsObstacle(type, pose) {
   return type === 'train' || type === 'duckwall' && pose.action === 'slide' && pose.top <= .55 ||
@@ -121,7 +122,7 @@ function chooseRecovery(state,collided) {
         for(const e of probe.entities)e.z-=(probe.speed-(e.velocity||0))*dt;
         probe.elapsed+=dt*1000;advanceBody(probe,dt);
         for(const e of probe.entities){
-          if(e.z>.4 || e.z+(e.length||.4)<-.2 || e.gateBarrier && e.id===collided.id)continue;
+          if(e.z>.4 || e.z+(e.length||.4)<-.2 || openSignature(e,probe.elapsed) || e.gateBarrier && e.id===collided.id)continue;
           if(e.obstacleType==='train'?e.variant==='closed'||probe.y+.12<surfaceAt(e,-e.z):!clearsObstacle(e.obstacleType,getPose(probe))){safe=false;break;}
         }
       }
@@ -135,8 +136,7 @@ function allocate(state, data) {
   const entity = state._pool.pop();
   if (!entity) return null;
   for (const key of Object.keys(entity)) delete entity[key];
-  const passage = state.gate || state.mapTunnel;
-  const mapId = passage?.destination && data.z >= passage.z + passage.length ? passage.destination : state.mapId;
+  const mapId=mapAt(state,data.z);
   Object.assign(entity, { id: state._nextId++, active: true, resolved: false, bornAt: state.elapsed, mapId }, data);
   decorate(entity,state);
   state.entities.push(entity); return entity;
@@ -198,7 +198,7 @@ function createWordGate(state) {
     }
   }
   const length = state._tunnelLengths.pop();
-  return { kind: 'gate', lane: 1, z: GATE_SPAWN_Z, length, mapId: state.mapId, word: prompt.word,
+  return { kind: 'gate', lane: 1, z: GATE_SPAWN_Z, length, mapId: state.mapId, originEntry:state.mapEntry,word: prompt.word,
     options, correctLane: options.indexOf(prompt.meaning), correctMeaning: prompt.meaning };
 }
 function hasGateWords(state) { return state._canGate; }
@@ -298,6 +298,10 @@ function spawnRoadBeat(s,world,z,plan,indoor){
   for(let i=0;i<2;i++){
     let kind=kinds[i];const lane=lanes[i];
     if(!kind)continue;
+    const biome=mapAt(s,z),signature=worlds[biome];
+    const special=signature && !indoor && row>=(s._signatureDue[biome]||2) &&
+      (kind===signature.action || biome!=='classic' && ['low','overhead','duckwall'].includes(kind));
+    if(special)kind=signature.action;
     const vehicle=['carrier','oncoming','freight','scout'].includes(kind);
     const offset=beat==='chase'?i*(3.1+plan.difficulty*3):kind==='oncoming'?i*1.8:0;
     let at=z+offset;
@@ -319,6 +323,9 @@ function spawnRoadBeat(s,world,z,plan,indoor){
     if(vehicle && kind!=='carrier')Object.assign(data,{variant:'closed',convoy:true,coach:kind==='oncoming',freight:kind==='freight',velocity:-pairSpeed});
     const obstacle=allocate(s,data);
     if(!obstacle)continue;
+    if(special && kind===signature.action){
+      obstacle.signature=biome;s._signatureDue[biome]=row+5;
+    }
     if(vehicle && ['car','bus','sand'].includes(obstacle.variant) && (first || random(s)<.83)){
       for(const f of [.16,.35,.54,.73,.91]){
         const rel=obstacle.length*f;
@@ -393,6 +400,11 @@ function sideContact(state,direction){
 }
 function cross(state, entity, at) {
   entity.resolved = true;
+  if(entity.signature){
+    const clear=openSignature(entity,at)||!touchingLane(state,entity,1.01)||clearsObstacle(entity.obstacleType,getPose(state));
+    if(clear)entity.clearedAt=at;
+    if(openSignature(entity,at))return;
+  }
   if (entity.kind === 'gate') {
     prepareGateBarriers(state, entity);
     const correct = entity.entryLane === entity.correctLane;
@@ -498,6 +510,8 @@ function update(state, dtMs) {
   }
   for (const entity of state.entities) {
     const relativeStep=travelled-(entity.velocity||0)*movingDt/1000;
+    // A landing or a graze may slow the runner. Keep a triggered obstacle open.
+    if(entity.signature)entity.cueSeconds=Math.min(entity.cueSeconds??Infinity,entity.z/Math.max(1,state.speed+carry));
     if(entity.obstacleType==='train' && !entity.warnedAt && Math.abs(entity.velocity)>.65 && entity.z>2 &&
        Math.abs(state.x-(entity.lane-1)*2.24)<3.15 && entity.z<Math.min(35,(state.speed+carry-entity.velocity)*1.12) &&
        (!activeGate || entity.z<activeGate.z)){
@@ -520,6 +534,7 @@ function update(state, dtMs) {
       if (!tunnel.changed && exit <= MAP_TUNNEL_LENGTH + MAP_SWITCH_DEPTH) {
         tunnel.changed = true;
         state.mapId = tunnel.destination;
+        state.mapEntry=state.distance+exit-56;
       }
       if (!tunnel.arrived && exit <= 14) {
         tunnel.arrived = true;
@@ -549,7 +564,9 @@ function update(state, dtMs) {
 export function newRound(words,options={}) {
   const state=createState(words,options);
   initializeBody(state,options.tuning);
-  configureMaps(state,'market',['market','viaduct']);
+  const initial=worldIds.includes(options.mapId)?options.mapId:'classic';
+  configureMaps(state,initial,options.rotateMaps?worldIds:[]);
+  state.mapEntry=0;state._signatureDue={};
   configureChests(state,true,Math.floor(state._random()*4294967296));
   state._magnetSeed=state.chestSeed^0xbc63fa2d;
   state._nextMagnet=190+190*(state._magnetSeed>>>0)/4294967296;
