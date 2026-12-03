@@ -24,8 +24,8 @@ export function decorate(e,s){
   }
   e.variant ||= e.safeRoute ? (roll<.4?'bus':roll<.7?'car':'sand') :
     (roll<.24?'bus':roll<.46?'car':roll<.66?'closed':roll<.84?'sand':'deck');
-  e.length=e.coach?13.4:vehicleKind[e.variant].length;
-  e.velocity ??= (e.variant==='bus'||e.variant==='car') ? 1.65+s._random()*1.25 :
+  e.length=e.coach?13.4:e.freight?10:vehicleKind[e.variant].length;
+  e.velocity ??= (e.variant==='bus'||e.variant==='car') ? 2.7+s._random()*1.4 :
     (s._random()<.55?0:-1.4-s._random());
   e.cruise=e.velocity;e.wheelTravel=0;
 }
@@ -35,7 +35,7 @@ export function advanceTraffic(s,dt){
   for(const car of s.entities){
     if(car.obstacleType!=='train'||!car.cruise)continue;
     const forward=car.cruise>0,dir=forward?1:-1;
-    let speed=Math.abs(car.cruise)*(car.coach?1:1+1.05*clamp((s.distance-180)/1650,0,1));
+    let speed=Math.abs(car.cruise)*(car.convoy?1:1+1.2*clamp((s.distance-180)/1650,0,1));
     if(car.pace){
       const nose=s.distance+car.z,tail=nose+car.length;
       for(const span of s._corridors[car.lane]){
@@ -49,7 +49,8 @@ export function advanceTraffic(s,dt){
     for(const other of s.entities){
       if(other===car || other.kind!=='obstacle' || car.lane!==other.lane)continue;
       if(forward ? other.z<car.z : other.z>car.z)continue;
-      const gap=forward?other.z-(car.z+car.length):car.z-(other.z+(other.length||0));
+      const gap=forward?other.z-(car.z+car.length)-(car.after||0)-(other.before||0):
+        car.z-(other.z+(other.length||0))-(car.before||0)-(other.after||0);
       const leading=Math.max(0,dir*(other.velocity||0));
       speed=Math.min(speed,leading+Math.max(0,gap-1.3)*1.2);
     }

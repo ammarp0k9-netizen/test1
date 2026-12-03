@@ -225,7 +225,7 @@ export function createView(canvas,palette,quality) {
         continue;
       }
       if(e.obstacleType==='train'){
-        const closed=e.variant==='closed',van=closed&&e.id%2===0;
+        const closed=e.variant==='closed',van=closed&&!e.freight&&e.id%2===0;
         if(e.coach)place(pools.coach,x,0,z);
         else if(closed && !van)place(pools.truck,x,0,z-e.length/2,0,1,e.length/4.24,1.13);
         else place(pools[van?'van':e.variant],x,0,z);

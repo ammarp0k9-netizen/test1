@@ -145,6 +145,55 @@ test('moving car rack and cabin have a single visible roof face throughout their
  }
  g.dispose();mat.dispose();
 });
+test('generated jump trails can be taken straight through to the landing with live traffic',()=>{
+ let jumps=0,arcs=0,fast=0;
+ for(const seed of [1,7,18]){
+  const s=fresh({random:seeded(seed)}),seen=new Set();
+  for(let i=0;i<60*155 && !s.over;i++){
+   if(i%2===0){const key=steer(observation(s));if(key)action(s,key);}
+   step(s,1/60);
+   if(s.gate&&!s.gate.resolved)continue;
+   const hurdle=s.entities.find(e=>e.obstacleType==='low' && !seen.has(e.id) && e.z/s.speed>.22 && e.z/s.speed<.26);
+   if(!hurdle)continue;
+   seen.add(hurdle.id);
+   const probe=blank();
+   Object.assign(probe,{distance:s.distance,speed:s.speed,elapsed:s.elapsed,lane:hurdle.lane,x:(hurdle.lane-1)*LANE,
+    _nextGateAt:Infinity,_nextMapAt:Infinity,_nextMagnet:Infinity,chestsEnabled:false,_corridors:structuredClone(s._corridors)});
+   probe.entities=s.entities.filter(e=>e.kind!=='gate' && !e.gateBarrier).map(e=>({...e}));
+   const trail=probe.entities.filter(e=>e.row===hurdle.row && e.lane===hurdle.lane && e.requires==='jump');
+   action(probe,'jump');advance(probe,.68);
+   assert.equal(probe.hearts,3,'unsafe jump in seed '+seed+' at '+Math.round(s.distance));
+   assert.ok(probe.grounded && !probe.support);assert.ok(trail.every(c=>c.collected));
+   jumps++;if(trail.length)arcs++;if(s.speed>30)fast++;
+  }
+ }
+ assert.ok(jumps>30 && arcs>8 && fast>10);
+});
+test('the second approaching convoy closes the former opening with time to cross one lane',()=>{
+ let switches=0,fastTrucks=0;
+ for(const seed of [1,4,9]){
+  const s=fresh({random:seeded(seed)}),seen=new Set();let first=null;
+  for(let i=0;i<60*150 && !s.over;i++){
+   if(i%2===0){const key=steer(observation(s));if(key)action(s,key);}
+   step(s,1/60);
+   if(i%3)continue;
+   const vehicles=s.entities.filter(e=>e.convoy && e.pace==='pressure');
+   const head=vehicles.find(e=>e.z<2 && e.z>-.5 && !seen.has(e.row));if(!head)continue;
+   const group=vehicles.filter(e=>e.row===head.row);if(group.length!==2)continue;
+   seen.add(head.row);const lane=3-group[0].lane-group[1].lane;
+   const truck=group.find(e=>e.freight);
+   if(!truck){
+    first={lane,distance:s.distance,clearAt:s.elapsed+1000*Math.max(...group.map(e=>(e.z+e.length)/(s.speed-e.velocity)))};
+   }else if(first && s.distance-first.distance<130 && lane!==first.lane){
+    assert.equal(Math.abs(lane-first.lane),1);
+    assert.ok(s.elapsed-first.clearAt>360);
+    if(s.speed>30 && truck.velocity< -11)fastTrucks++;
+    switches++;first=null;
+   }
+  }
+ }
+ assert.ok(switches>=9 && fastTrucks>=4);
+});
 test('edge and vehicle grazes share a timed warning, with one loss for a second distinct bump',()=>{
  for(const dir of ['left','right']){
    const s=blank();action(s,dir);advance(s,.24);action(s,dir);step(s,STEP);

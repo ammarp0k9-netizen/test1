@@ -1,6 +1,6 @@
 /* City 3D adaptation of js/runner-engine.js. Prompt decks, gate locks, map rotation, hearts and the chest stream retain the Gate Runner rules. */
 import { input, advanceBody, advanceTraffic, surfaceAt, poseAt, touchingLane, approachAllowed, decorate, initializeBody, bodyClearance } from './motion.js';
-import {nextBeat,reserve,intersects} from './road-plan.js';
+import {nextBeat,reserve,intersects,actionSpace} from './road-plan.js';
 const LANES = 3, MAX_HEARTS = 3, MAX_ENTITIES = 128, MAX_EVENTS = 16;
 const SPAWN_Z = 130, GATE_SPAWN_Z = 183, BASE_SPEED = 14, MAX_SPEED = 32;
 const NEAR = -15, VEHICLE_EXIT = 0;
@@ -250,22 +250,29 @@ function fillRoad(s){
       continue;
     }
     if(s._pool.length<15)return;
-    const beat=nextBeat(s,world);
     const indoor=passage && depth>=-20 && depth<passage.length+10;
+    const beat=nextBeat(s,world,indoor);
     spawnRoadBeat(s,world,z,beat,indoor);
     s._nextRowDistance+=beat.gap;
   }
 }
+function fitsObstacle(s,lane,at,length,space){
+  const world=s.distance+at;
+  if(intersects(s,lane,world-.8,world+length+.8))return false;
+  return !s.entities.some(e=>e.lane===lane &&
+    (e.kind==='obstacle'||e.kind==='magnet'||e.kind==='chest'||(e.kind==='coin'&&!e.requires&&!e.carrier)) &&
+    e.z-(e.before||0)<at+length+space.after && e.z+(e.length||.6)+(e.after||0)>at-space.before);
+}
 function spawnRoadBeat(s,world,z,plan,indoor){
   const previous=s._escapeLane, first=s._row===0;
   let route=previous;
-  if(first || plan.beat==='bend'){
-    let candidate=previous+plan.turn;
-    if(candidate<0 || candidate>2)candidate=previous-plan.turn;
-    if(first)candidate=choose(s,[0,1,2]);
-    const clear=!s.entities.some(e=>e.kind==='obstacle' && e.lane===candidate &&
-      e.z<z+5 && e.z+(e.length||1)>z-10);
-    if(clear)route=candidate;
+  if(first)route=choose(s,[0,1,2]);
+  else if(['bend','scout','transfer'].includes(plan.beat)){
+    for(const candidate of [previous+plan.turn,previous-plan.turn]){
+      if(candidate<0||candidate>2)continue;
+      if(!s.entities.some(e=>e.kind==='obstacle' && e.lane===candidate &&
+        e.z<z+7 && e.z+(e.length||1)>z-11)){route=candidate;break;}
+    }
   }
   // When bending, leave both lanes clear for the entire crossing at speed 32.
   // The outgoing corridor continues up to the following beat's crossing.
@@ -276,40 +283,56 @@ function spawnRoadBeat(s,world,z,plan,indoor){
   if(plan.mirror)lanes.reverse();
   const row=++s._row, beat=plan.beat;
   let kinds;
-  if(beat==='pair')kinds=indoor?['duckwall','wall']:['oncoming','oncoming'];
-  else if(beat==='scout')kinds=[indoor?'low':'scout',null];
+  if(beat==='pair'||beat==='chase')kinds=indoor?['duckwall','wall']:['oncoming',beat==='pair'?'oncoming':'freight'];
+  else if(beat==='scout'||beat==='transfer'){
+    const marker=indoor?'wall':beat==='scout'?'scout':'wall';
+    kinds=lanes[0]===previous?[null,marker]:[marker,null];
+  }
   else if(beat==='carrier')kinds=[indoor?'duckwall':'carrier',plan.companion];
   else if(beat==='hurdles')kinds=[plan.low,plan.low==='low'?'overhead':'low'];
   else if(beat==='channel')kinds=['wall','duckwall'];
   else if(beat==='guide')kinds=[plan.phase==='approach'?'wall':null,plan.low];
   else if(beat==='bend')kinds=lanes[0]===previous?[null,'wall']:['wall',null];
   else kinds=['wall',null];
-  const pairSpeed=1.65+plan.difficulty*5.85+random(s)*.65;
+  const pairSpeed=plan.cruise+random(s)*.75, arrivalSpeed=Math.min(MAX_SPEED,BASE_SPEED+world/70);
   for(let i=0;i<2;i++){
-    const kind=kinds[i],lane=lanes[i];
+    let kind=kinds[i];const lane=lanes[i];
     if(!kind)continue;
-    const vehicle=kind==='carrier'||kind==='oncoming'||kind==='scout';
-    const offset=kind==='oncoming'?i*1.8:0, at=z+offset;
+    const vehicle=['carrier','oncoming','freight','scout'].includes(kind);
+    const offset=beat==='chase'?i*(3.1+plan.difficulty*3):kind==='oncoming'?i*1.8:0;
+    let at=z+offset;
     const length=vehicle?15:1;
-    if(intersects(s,lane,world+offset-.8,world+offset+length+.8) ||
-      s.entities.some(e=>e.lane===lane && ['obstacle','magnet','chest'].includes(e.kind) &&
-        e.z<at+length+1.8 && e.z+(e.length||.6)>at-1.8))continue;
+    let space=actionSpace(kind,arrivalSpeed);
+    if(!fitsObstacle(s,lane,at,length,space)){
+      if(vehicle)continue;
+      // Stagger a static challenge within its beat before dropping it. Even
+      // the simpler lane blocker must respect the preceding landing area.
+      at+=Math.min(5,plan.gap*.24);
+      if(!fitsObstacle(s,lane,at,length,space)){
+        if(plan.phase==='recovery'||kind==='wall')continue;
+        kind='wall';space=actionSpace(kind,arrivalSpeed);
+        if(!fitsObstacle(s,lane,at,length,space))continue;
+      }
+    }
     const data={kind:'obstacle',obstacleType:vehicle?'train':kind,length:0,lane,z:at,row,
-      routeLane:route,pace:plan.phase,tunnelId:indoor?(s.gate||s.mapTunnel)?.id:null};
-    if(kind==='oncoming')Object.assign(data,{variant:'closed',coach:true,velocity:-pairSpeed});
-    if(kind==='scout')Object.assign(data,{variant:'closed',velocity:-pairSpeed});
+      routeLane:route,pace:plan.phase,before:space.before,after:space.after,tunnelId:indoor?(s.gate||s.mapTunnel)?.id:null};
+    if(vehicle && kind!=='carrier')Object.assign(data,{variant:'closed',convoy:true,coach:kind==='oncoming',freight:kind==='freight',velocity:-pairSpeed});
     const obstacle=allocate(s,data);
     if(!obstacle)continue;
-    if(vehicle && obstacle.variant!=='closed' && (first || random(s)<.83)){
+    if(vehicle && ['car','bus','sand'].includes(obstacle.variant) && (first || random(s)<.83)){
       for(const f of [.16,.35,.54,.73,.91]){
         const rel=obstacle.length*f;
         allocate(s,{kind:'coin',lane,z:at+rel,height:(surfaceAt(obstacle,rel)+.65)/1.65,row,velocity:obstacle.velocity,carrier:obstacle.id});
       }
     }else if(['low','overhead','duckwall'].includes(kind) && random(s)<.43){
-      for(const dz of [-1.8,0,2])allocate(s,{kind:'coin',lane,z:at+dz,height:kind==='low'?1.5:.22,requires:kind==='low'?'jump':'slide',row});
+      for(const f of [-1,0,1])allocate(s,{kind:'coin',lane,z:at+f*arrivalSpeed*.105,height:kind==='low'?(f?1.32:1.56):.22,requires:kind==='low'?'jump':'slide',row});
     }
   }
-  for(const offset of [1,3.35,5.7,8.05])allocate(s,{kind:'coin',lane:route,z:z+offset,row});
+  for(const offset of [1,3.35,5.7,8.05]){
+    const at=z+offset;
+    if(!s.entities.some(e=>e.kind==='obstacle' && e.lane===route && e.z-(e.before||1)<at && e.z+(e.length||1)+(e.after||1)>at))
+      allocate(s,{kind:'coin',lane:route,z:at,row});
+  }
 }
 function maybeMagnet(s){
   if(s.distance<s._nextMagnet || s.gate || s.mapTunnel || s._pool.length<10 || s._magnetRow===s._row)return;
