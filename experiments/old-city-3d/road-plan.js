@@ -23,10 +23,10 @@ export function nextBeat(s,world,indoor=false){
   // the previous crossing. Faster traffic covers more street in that time.
   const runnerSpeed=Math.min(32,14+world/70), cruise=4.6+12.2*difficulty;
   const rollout=130*cruise/(runnerSpeed+cruise);
-  let spacing=19.2-3.4*difficulty;
+  let spacing=19.2-5.3*difficulty;
   if(setup)spacing=indoor?22:rollout+19;
   else if(beat==='pair')spacing=25.5-7.3*difficulty;
-  else if(p.name==='pressure')spacing=20.5-6.5*difficulty;
+  else if(p.name==='pressure')spacing=20.5-8*difficulty;
   else if(p.name==='recovery')spacing=30-1.5*difficulty;
   return {beat,phase:setup?'approach':p.name,mirror:p.mirror,turn:p.turn,low:p.low,companion:p.companion,difficulty,cruise,gap:spacing+s._random()*2};
 }

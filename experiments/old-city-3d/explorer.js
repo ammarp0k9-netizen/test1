@@ -15,6 +15,9 @@ function cycle(keys,p){
 export function explorer(palette){
   const {mesh,rig,probes}=makeExplorer(palette),root=new Group();
   root.add(mesh);
+  const grip=new Group();
+  grip.position.set(.012,-.071,-.032);
+  rig.handR.add(grip);
   root.scale.setScalar(.89);
   let air=0,previousSpin=0,previousTuck=0,residual=0,residualTuck=0,lastRound=null;
   let wasGrounded=true,lead=1,airTime=0;
@@ -89,5 +92,5 @@ export function explorer(palette){
       rig.hips.position.y-=lowest;
     }
   }
-  return {root,pose,contacts};
+  return {root,pose,contacts,grip};
 }

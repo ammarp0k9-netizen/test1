@@ -56,26 +56,27 @@ export function fissures(){
     const width=.075*warn+.925*spread;
     if(width<.001||count===pieces.length)return;
     slots[count].set(x,z,width);
-    const mote=sparks[count];mote.position.set(x,0,z);mote.visible=true;
+    const mote=sparks[count];mote.position.set(x,0,z);mote.scale.x=4.85;mote.visible=true;
     mote.material.uniforms.intensity.value=warn*(1-.57*spread);
-    const piece=pieces[count++];piece.position.set(x,0,z);piece.scale.z=width;piece.visible=true;
+    const piece=pieces[count++];piece.position.set(x,0,z);piece.scale.set(4.85,1,width);piece.visible=true;
   }};
 }
 
 // Clip all road layers, including the underside of the elevated causeway.
 export function cutBasalt(shader,slots){
   shader.uniforms.fissureSlots={value:slots};
-  shader.vertexShader='varying vec2 basaltXZ;\n'+shader.vertexShader.replace('#include <project_vertex>',
-    '#include <project_vertex>\n basaltXZ=(modelMatrix*vec4(transformed,1.)).xz;');
-  shader.fragmentShader=`varying vec2 basaltXZ;uniform vec3 fissureSlots[3];
+  shader.vertexShader='varying vec3 basaltWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',
+    '#include <project_vertex>\n basaltWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
+  shader.fragmentShader=`varying vec3 basaltWorld;uniform vec3 fissureSlots[3];
     vec2 lip(float x){
       float c=.25*sin(5.*x)+.15*sin(13.*x+.35);
       float h=(1.-pow(abs(x),1.6))*(1.04+.16*cos(6.*x-.3));return vec2(c-h,c+h);
     }\n`+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
       float rimHeat=0.;
       for(int i=0;i<3;i++){
-        vec3 slot=fissureSlots[i];vec2 p=basaltXZ-slot.xy;
-        if(slot.z>0. && abs(p.x)<1. && abs(p.y)<1.6){
+        vec3 slot=fissureSlots[i];vec2 p=basaltWorld.xz-slot.xy;
+        p.x/=4.85;
+        if(slot.z>0. && basaltWorld.y<.041 && abs(p.x)<1. && abs(p.y)<1.6){
           float column=(p.x+1.)*10.,left=floor(column)*.1-1.;
           vec2 edges=mix(lip(left),lip(left+.1),fract(column))*slot.z;
           if(p.y>edges.x && p.y<edges.y)discard;

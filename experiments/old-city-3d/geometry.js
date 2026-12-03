@@ -105,8 +105,8 @@ export class Batch {
 export function blobTexture() {
   const canvas = document.createElement('canvas'); canvas.width=canvas.height=64;
   const ctx=canvas.getContext('2d'), grad=ctx.createRadialGradient(32,32,2,32,32,32);
-  grad.addColorStop(0,'rgba(55,33,32,.68)'); grad.addColorStop(.5,'rgba(72,48,43,.4)');
-  grad.addColorStop(1,'rgba(72,48,43,0)'); ctx.fillStyle=grad; ctx.fillRect(0,0,64,64);
+  grad.addColorStop(0,'rgba(175,175,175,.72)'); grad.addColorStop(.5,'rgba(177,177,177,.42)');
+  grad.addColorStop(1,'rgba(177,177,177,0)'); ctx.fillStyle=grad; ctx.fillRect(0,0,64,64);
   const tex=new T.CanvasTexture(canvas); tex.colorSpace=T.SRGBColorSpace; return tex;
 }
 export function pickupLightTexture(){

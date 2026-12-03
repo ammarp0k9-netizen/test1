@@ -42,36 +42,34 @@ export function createCoinAudio() {
       if (context?.state === 'suspended') void context.resume().catch(() => {});
     } catch { /* Audio is optional; gameplay never waits for it. */ }
   }
-  const swishes=new Map();let lastSwipe=-1,swipeVoice=null,swipeIndex=0;
-  function makeSwish(motion){
-    const duration=motion==='jump'?.21:motion==='down'?.17:.15;
+  const steps=new Map();let lastSwipe=-1,swipeVoice=null,swipeIndex=0;
+  function makeStep(motion){
+    const duration=motion==='jump'?.116:motion==='down'?.126:.094;
     const sample=context.createBuffer(1,Math.ceil(context.sampleRate*duration),context.sampleRate);
     const values=sample.getChannelData(0),rate=context.sampleRate;
-    let seed=motion==='down'?431:motion==='jump'?197:89,warm=0,body=0,silk=0,phase=0;
+    let seed=197,grain=0,phase=0;
+    const pitch=motion==='jump'?155:motion==='down'?99:132;
     for(let i=0;i<values.length;i++){
-      const t=i/values.length,seconds=i/rate;
+      const t=i/rate;
       seed=(Math.imul(1664525,seed)+1013904223)>>>0;
-      const white=seed/2147483648-1;
-      warm+=(white-warm)*(1-Math.exp(-2*Math.PI*790/rate));
-      body+=(warm-body)*(1-Math.exp(-2*Math.PI*185/rate));
-      silk+=(white-silk)*(1-Math.exp(-2*Math.PI*2050/rate));
-      const attack=1-Math.exp(-seconds/.012),tail=(1-t)**2;
-      const puff=Math.exp(-((t-.30)**2)/.045), brush=Math.exp(-((t-.53)**2)/.035);
-      phase+=2*Math.PI*(motion==='jump'?146+75*t:motion==='down'?170-75*t:169-54*t)/rate;
-      values[i]=attack*tail*(puff*((warm-body)*.94+.043*Math.sin(phase))+brush*(silk-warm)*.60);
+      grain+=(seed/2147483648-1-grain)*.21;
+      phase+=2*Math.PI*(pitch+102*Math.exp(-t/.009))/rate;
+      const strike=(1-Math.exp(-t/.0026))*Math.exp(-t/.018);
+      const toe=Math.max(0,t-.023),tap=(1-Math.exp(-toe/.002))*Math.exp(-toe/.009);
+      values[i]=(strike*(.27*Math.sin(phase)+.12*Math.sin(phase*2.67)+.18*grain)+tap*.078*Math.sin(phase*3.51))*(1-t/duration);
     }
     return sample;
   }
-  function whoosh(direction,motion='lane'){
+  function movement(direction,motion='lane'){
     if(!enabled || closed || context?.state!=='running')return;
     const now=context.currentTime;
-    if(now-lastSwipe<.035)return;
+    const interval=now-lastSwipe;if(interval<.055)return;
     if(swipeVoice && now-lastSwipe<.15)swipeVoice.gain.setTargetAtTime(0,now,.015);
     lastSwipe=now;
-    if(!swishes.has(motion))swishes.set(motion,makeSwish(motion));
+    if(!steps.has(motion))steps.set(motion,makeStep(motion));
     const voice=context.createBufferSource(),gain=context.createGain(),pan=context.createStereoPanner?.();
-    voice.buffer=swishes.get(motion);voice.playbackRate.value=1+[0,.034,-.023,.015][swipeIndex++%4];
-    gain.gain.value=.81;swipeVoice=gain;voice.connect(gain);
+    voice.buffer=steps.get(motion);voice.playbackRate.value=1+[0,.046,-.035,.021][swipeIndex++%4];
+    gain.gain.value=interval<.19?.29:.49;swipeVoice=gain;voice.connect(gain);
     if(pan){pan.pan.setValueAtTime(-direction*.10,now);pan.pan.linearRampToValueAtTime(direction*.36,now+.12);gain.connect(pan);pan.connect(master);}else gain.connect(master);
     voices.add(voice);voice.onended=()=>{if(swipeVoice===gain)swipeVoice=null;voices.delete(voice);voice.disconnect();gain.disconnect();pan?.disconnect();};
     voice.start(now);
@@ -96,7 +94,7 @@ export function createCoinAudio() {
     if (context?.state === 'running' && typeof context.suspend === 'function') void context.suspend().catch(() => {});
   }
   return {
-    pause: pauseAudio, whoosh, horn,
+    pause: pauseAudio, movement, horn,
     get enabled() { return enabled; }, unlock,
     toggle() {
       enabled = !enabled;

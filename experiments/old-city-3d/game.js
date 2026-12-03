@@ -199,8 +199,8 @@ $('exit').onclick=()=>{cancelAnimationFrame(frame);state=beginRound();show('read
 quality.onchange=()=>{view?.setQuality(quality.value);resize();};
 function playerInput(key){
   const accepted=action(state,key);
-  if(accepted && (key==='left'||key==='right'))audio.whoosh(key==='left'?-1:1);
-  if(accepted && (key==='jump'||key==='down'))audio.whoosh(0,key);
+  if(accepted && (key==='left'||key==='right'))audio.movement(key==='left'?-1:1);
+  if(accepted && (key==='jump'||key==='down'))audio.movement(0,key);
 }
 const bindings={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',Space:'jump',KeyW:'jump',ArrowDown:'down',KeyS:'down'};
 addEventListener('keydown',e=>{

@@ -7,8 +7,8 @@ import {streetShade} from './sunlight.js';
 import {LANE,UNIT,vehicleKind} from './motion.js';
 import {trafficGeometry,paintMagnetIcon} from './traffic.js';
 import {harbour} from './harbour.js';
-import {worlds,mapAt,districtAt,beamPower,hazardProgress} from './worlds.js';
-import {landscape,horizon} from './landscapes.js';
+import {worlds,mapAt,districtAt,hazardProgress} from './worlds.js';
+import {landscape,horizon,abutment,groundBlock} from './landscapes.js';
 import {worldVehicle,worldTunnel,worldHazard} from './world-props.js';
 import {lavaField} from './lava.js';
 import {atmosphere} from './atmosphere.js';
@@ -20,6 +20,13 @@ export const levels={
   stable:{dpr:1.08,pixels:850000,far:79,detail:1},
   ultra:{dpr:1.6,pixels:1850000,far:104,detail:2}
 };
+// Shadow tint, kicked-up material, print strength and particles per landing.
+const footing={
+  classic:['#735641','#bf9973',.80,.72],forest:['#344638','#957c4b',.92,.82],
+  volcano:['#3a2936','#8d6760',.72,.84],summit:['#526e8b','#e0eff3',1.14,1.1],
+  desert:['#846242','#e3bf84',1.10,1.2],harbor:['#3e5259','#91a29d',.52,.32],
+  neon:['#433c60','#8a89aa',.38,.16]
+};
 export function createView(canvas,palette,quality) {
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:matchMedia('(pointer:fine)').matches,powerPreference:'high-performance'});
   renderer.setClearColor(0,0);
@@ -30,6 +37,7 @@ export function createView(canvas,palette,quality) {
   const dayFog=new T.Color(0xf1cdaa),nightFog=new T.Color(0x435578);const duskFog=new T.Color(0xe6aa87),duskSun=new T.Color(0xffbd86);let lastNight=-1;
   const sun=new T.DirectionalLight(0xffedca,1.87);sun.position.set(-7,9,4);scene.add(sun);
   const distanceLayer=skyline();
+  const openAir=new T.Color(),tunnelHaze=new T.Color();
   const distantColors=distanceLayer.geometry.attributes.color, tint=new T.Color(), haze=new T.Color(0xf1cdaa);
   for(let i=0;i<distantColors.count;i++){
     tint.fromBufferAttribute(distantColors,i).lerp(haze,.71);
@@ -60,12 +68,15 @@ export function createView(canvas,palette,quality) {
   const glowColors={chest:new T.Color(0xcf83ff),magnet:new T.Color(0xff2936)};
   const baseProps=['barrier','truck','awning','coin','cart'];
   for(const kind of [...baseProps,'sand','deck','bus','car','van','coach','wheel','chest','magnet','punishment','crossbar','portal','tunnel','dust','star']){
-    const material=kind==='coin'?gold:kind==='chest'?treasure:kind==='magnet'?enamel:surface;
+    const material=kind==='coin'?gold:kind==='chest'?treasure:kind==='magnet'?enamel:kind==='dust'?new T.MeshLambertMaterial():surface;
     const mesh=new T.InstancedMesh(baseProps.includes(kind)?propGeometry(kind):trafficGeometry(kind),material,kind==="wheel"?192:kind==="coin"?128:kind==='star'?144:64);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled=false;
     scene.add(mesh);pools[kind]=mesh;
   }
   paintMagnetIcon(document.getElementById('magnet-icon'),pools.magnet.geometry);
+  const heldMagnet=new T.Mesh(pools.magnet.geometry,enamel);
+  heldMagnet.scale.setScalar(.63);heldMagnet.rotation.set(.64,-.29,-.48);
+  heldMagnet.position.set(.083,.12,.064);hero.grip.add(heldMagnet);
   const glow=new T.InstancedMesh(shadowPlane,new T.MeshBasicMaterial({map:pickupLightTexture(),transparent:true,depthWrite:false,blending:T.AdditiveBlending}),8);
   glow.frustumCulled=false;scene.add(glow);pools.glow=glow;
   const signals=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:glow.material.map,color:0xffde8b,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),24);
@@ -99,7 +110,7 @@ export function createView(canvas,palette,quality) {
   }
   function setQuality(q){
     quality=q;scale=1;slow=healthy=0;
-    scene.fog.near=58;scene.fog.far=134;
+    scene.fog.far=levels[q].far-3;scene.fog.near=scene.fog.far*.49;
     configureBlocks();resize();
   }
   function budget(dt){
@@ -109,17 +120,19 @@ export function createView(canvas,palette,quality) {
     if(slow>1.6 && scale>.68){scale=Math.max(.68,scale-.10);slow=0;resize();}
     if(healthy>10 && scale<1){scale=Math.min(1,scale+.05);healthy=0;resize();}
   }
-  function place(mesh,x,y,z,angle=0,sx=1,sz=1,sy=1,rx=0){
-    dummy.position.set(x,y,z);dummy.rotation.set(rx,angle,0);dummy.scale.set(sx,sy,sz);
+  function place(mesh,x,y,z,angle=0,sx=1,sz=1,sy=1,rx=0,rz=0){
+    dummy.position.set(x,y,z);dummy.rotation.set(rx,angle,rz);dummy.scale.set(sx,sy,sz);
     dummy.updateMatrix();mesh.setMatrixAt(mesh.count++,dummy.matrix);
   }
   const keys=Object.keys(pools);
   function themed(id,kind){
-    if(id==='classic' && !kind.startsWith('signature'))return pools[kind];
+    if(id==='classic' && pools[kind])return pools[kind];
     const key=id+'/'+kind;
     if(!pools[key]){
       let geometry;
-      if(kind==='tunnel'||kind==='portal')geometry=worldTunnel(id,kind==='portal');
+      if(kind==='land'||kind==='basin')geometry=groundBlock(id,kind==='basin');
+      else if(kind==='abutment')geometry=abutment(id);
+      else if(kind==='tunnel'||kind==='portal')geometry=worldTunnel(id,kind==='portal');
       else if(['signature','signatureBase','trolley','hoist','cart','awning','crossbar','barrier'].includes(kind))geometry=worldHazard(id,kind);
       else geometry=worldVehicle(id,kind);
       const mesh=new T.InstancedMesh(geometry,surface,64);mesh.count=0;mesh.frustumCulled=false;
@@ -133,7 +146,7 @@ export function createView(canvas,palette,quality) {
   const labelTex=new T.CanvasTexture(labelCanvas);labelTex.colorSpace=T.SRGBColorSpace;
   const signs=new T.Mesh(new T.PlaneGeometry(6.72,.47),new T.MeshBasicMaterial({map:labelTex,transparent:true,depthWrite:false}));
   scene.add(signs);
-  const gateVeil=new T.Mesh(new T.PlaneGeometry(9.45,5.68),new T.MeshBasicMaterial({color:0x030405,fog:false,toneMapped:false,side:T.DoubleSide}));
+  const gateVeil=new T.Mesh(new T.PlaneGeometry(9.45,5.68),new T.MeshBasicMaterial({color:0x030405,toneMapped:false,side:T.DoubleSide}));
   scene.add(gateVeil);
   function drawSigns(options){
     const c=labelCanvas.getContext('2d');c.clearRect(0,0,768,80);c.textBaseline='middle';c.textAlign='center';c.direction='rtl';
@@ -187,14 +200,15 @@ export function createView(canvas,palette,quality) {
       displayedMap=current;
       if(!skylines.has(current))skylines.set(current,horizon(current));
       distanceLayer.geometry=skylines.get(current);
+      blobs.color.set(footing[current][0]);pools.dust.material.color.set(footing[current][1]);
       const el=canvas.parentElement;el.dataset.biome=current;
       el.style.setProperty('--world-sky',theme.sky);el.style.setProperty('--world-fog',theme.fog);
-      dayFog.set(theme.fog);nightFog.set(theme.night);distantRoad.material.color.set(theme.road);
+      dayFog.set(theme.fog);nightFog.set(theme.night);tunnelHaze.set(theme.edge);distantRoad.material.color.set(theme.road);
     }
     if(Math.abs(lastNight-night)>.005||snap||changed){
       lastNight=night;
       const dusk=4*night*(1-night);
-      scene.fog.color.copy(dayFog).lerp(nightFog,night).lerp(duskFog,dusk*.68);
+      openAir.copy(dayFog).lerp(nightFog,night).lerp(duskFog,dusk*(current==='classic'||current==='desert'?.63:.15));
       canvas.parentElement.style.setProperty('--dusk',dusk.toFixed(3));
       floor.material.color.set(current==='classic'?'#dfbc9a':theme.edge).multiplyScalar(1-night*.63);
       hemi.color.copy(dayAmbient).lerp(nightAmbient,night);hemi.intensity=1.91-.31*night;
@@ -202,8 +216,22 @@ export function createView(canvas,palette,quality) {
       distanceLayer.material.color.setRGB(1-night*.78,1-night*.70,1-night*.54);
       canvas.parentElement.style.setProperty('--night',night.toFixed(3));
     }
+    const tunnelDepth=passage?Math.min(-passage.z,passage.z+passage.length):0;
+    scene.fog.color.copy(openAir).lerp(tunnelHaze,.76*Math.max(0,Math.min(1,tunnelDepth/13)));
+    // Match the far silhouettes to the same haze without erasing the skyline.
+    if(changed && current!=='classic'){
+      const colors=distanceLayer.geometry.attributes.color;
+      if(!distanceLayer.geometry.userData.hazed){
+        for(let i=0;i<colors.count;i++){
+          tint.fromBufferAttribute(colors,i).lerp(dayFog,.38);
+          colors.setXYZ(i,tint.r,tint.g,tint.b);
+        }
+        colors.needsUpdate=true;distanceLayer.geometry.userData.hazed=true;
+      }
+    }
     const displayX=snap||s.impact||Math.abs(s.previousX-s.x)>.36?s.x:s.previousX+(s.x-s.previousX)*frameFraction;
     hero.pose(s,dt,idle,displayX);
+    heldMagnet.visible=s.elapsed<s.magnetUntil;
     footShadow.position.set(displayX+.05,s.ground+.029,.06);
     const shadowSize=1-.19*Math.min(1.5,Math.max(0,s.y-s.ground))+.08*s.landing;
     footShadow.scale.set(1.05*shadowSize,1,1.28*shadowSize);
@@ -214,8 +242,9 @@ export function createView(canvas,palette,quality) {
     }
     for(const p of prints){
       const age=s.elapsed-p.birth;
-      if(age>=0 && age<250){
-        const size=1-age/250;
+      const life=250*footing[current][2];
+      if(age>=0 && age<life){
+        const size=(1-age/life)*footing[current][2];
         place(shadowBatch,p.x,.027,p.z+s.distance-p.d,0,.19*size,.35*size);
       }
     }
@@ -224,6 +253,17 @@ export function createView(canvas,palette,quality) {
       if(weight>0)place(shadowBatch,p.x,s.ground+.032,p.z,0,.22+.13*weight,.31+.16*weight);
     }
     for(const key of keys)pools[key].count=0;
+    for(let n=first;n*BLOCK-s.distance<158;n++){
+      const at=n*BLOCK,map=mapAt(s,at-s.distance);
+      const district=sector(map,at);
+      if(!district||!['volcano','classic','harbor'].includes(map))
+        place(themed(map,district?'basin':'land'),0,0,s.distance-at);
+      if(!district)continue;
+      for(const side of [-1,1]){
+        const next=at+side*BLOCK;
+        if(!sector(map,next))place(themed(map,'abutment'),0,0,s.distance-at-side*BLOCK/2,side<0?Math.PI:0);
+      }
+    }
     for(const sign of passedSigns)sign.visible=false;
     if(passage){
       const skip=Math.max(0,Math.floor((-passage.z-10)/8));
@@ -299,19 +339,18 @@ export function createView(canvas,palette,quality) {
         const type=e.gateBarrier?'punishment':e.obstacleType==='wall'?'cart':e.obstacleType==='low'?'barrier':e.obstacleType==='overhead'?'crossbar':'awning';
         const map=e.mapId||current;
         if(e.signature){
+          if(e.wide && e.lane!==1)continue;
+          const span=e.wide && map!=='forest'?3.66:1;
           const speed=s.speed+(s.grounded?(s.support?.velocity||0):s.airCarry);
           const eta=e.cueSeconds??e.z/Math.max(1,speed);
           if(map==='volcano'){cracks.show(x,z,eta);continue;}
           // The motion settles before contact so the cue and hitbox agree.
-          const past=Math.max(0,Math.min(1,-e.z/4));
-          let placedX=x,placedZ=z,y=0,rx=0,sy=1,angle=0;
-          place(themed(map,'signatureBase'),map==='harbor'?0:x,0,z);
+          let placedX=x,placedZ=z,y=0,rx=0,sy=1,angle=0,rz=0;
+          place(themed(map,'signatureBase'),map==='harbor'?0:x,0,z,0,map==='harbor'?1:span);
           const cleared=e.clearedAt!=null?Math.max(0,Math.min(1,(s.elapsed-e.clearedAt)/190)):0;
           if(map==='forest'){
-            const swing=1-hazardProgress(eta,2.12,.87);
-            angle=-1.09*swing;placedX=x+.96*(Math.cos(angle)-1);placedZ=z-.96*Math.sin(angle);
-            // The left end stays on the trunk as the branch swings across the trail.
-            y=.21*swing;
+            const tilt=hazardProgress(eta,2.36,.87);
+            placedX=-4.47;y=1.16;rz=-Math.PI*.5*tilt;
           }else if(map==='summit'){
             const slide=1-hazardProgress(eta,1.99,.87);
             placedX=x+(Math.sign(x)||(e.id%2?1:-1))*2.72*slide;
@@ -325,31 +364,31 @@ export function createView(canvas,palette,quality) {
             // Lower only after the load has reached its assigned lane.
             y=2.07*(1-hazardProgress(eta,1.43,.79));
             place(themed(map,'trolley'),placedX,0,z);
-            place(themed(map,'hoist'),placedX,5.18,z,0,1,1,Math.max(.055,2.08-y));
+            place(themed(map,'hoist'),placedX,5.18,z,0,span,1,Math.max(.055,2.08-y));
           }
           else if(map==='neon'){
-            const power=beamPower(e,s.elapsed);if(power<.58)continue;
-            sy=power*(1-past*.72);
+            sy=.08+.92*hazardProgress(eta,1.86,.82);
           }else{
             sy=.24+.76*hazardProgress(eta,1.98,.88);
             y=2.98*(1-sy);rx=.034*Math.sin(s.elapsed*.004+e.id);
           }
-          if(e.z>0||type!=='awning')place(themed(map,'signature'),placedX,y,placedZ,angle,1,1,sy,rx);
+          if(e.z>0||type!=='awning')place(themed(map,'signature'),placedX,y,placedZ,angle,span,1,sy,rx,rz);
           else{
             const sign=passedSigns[e.lane],alpha=Math.max(0,1+e.z/3.4);
-            if(alpha>0){sign.geometry=themed(map,'signature').geometry;sign.visible=true;sign.position.set(x,y,z);sign.material.opacity=alpha*alpha;}
+            if(alpha>0){sign.geometry=themed(map,'signature').geometry;sign.visible=true;sign.position.set(x,y,z);sign.scale.x=span;sign.material.opacity=alpha*alpha;}
           }
+          place(shadowBatch,placedX+.05,.024,placedZ,0,2.12*span,1.09);
         }else if(type==='awning' && e.z<0){
           const sign=passedSigns[e.lane],alpha=Math.max(0,1+e.z/3.4);
-          if(alpha>0){sign.geometry=themed(map,type).geometry;sign.visible=true;sign.position.set(x,0,z);sign.material.opacity=alpha*alpha;}
+          if(alpha>0){sign.geometry=themed(map,type).geometry;sign.visible=true;sign.position.set(x,0,z);sign.scale.x=1;sign.material.opacity=alpha*alpha;}
         }else place(e.gateBarrier?pools.punishment:themed(map,type),x,0,z,0,1,1,type==='cart'&&map==='classic'?1.57:1);
-        place(shadowBatch,x+.05,.024,z,0,2.12,1.09);
+        if(!e.signature)place(shadowBatch,x+.05,.024,z,0,2.12,1.09);
       }
     }
     if(lastLand!==s.landSerial || lastStep!==s.steps){
       const land=lastLand!==s.landSerial;
       if(!idle&&(land||s.support?.variant==='sand')){
-        const particles=land?Math.round(3+5*s.impactPower):3;
+        const particles=land?Math.round((3+5*s.impactPower)*footing[current][3]):3;
         for(let i=0;i<particles;i++){
           const p=dust[dustCursor++%dust.length],a=(dustCursor*2.399);
           Object.assign(p,{birth:s.elapsed,x:s.x+Math.sin(a)*.17,y:s.ground+.055,d:s.distance,dx:Math.sin(a)*.72,life:land?395:280});

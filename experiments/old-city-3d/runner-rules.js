@@ -1,7 +1,7 @@
 /* City 3D adaptation of js/runner-engine.js. Prompt decks, gate locks, map rotation, hearts and the chest stream retain the Gate Runner rules. */
 import { input, advanceBody, advanceTraffic, surfaceAt, poseAt, touchingLane, approachAllowed, decorate, initializeBody, bodyClearance } from './motion.js';
 import {nextBeat,reserve,intersects,actionSpace} from './road-plan.js';
-import {worlds,worldIds,mapAt,openSignature} from './worlds.js';
+import {worlds,worldIds,mapAt} from './worlds.js';
 const LANES = 3, MAX_HEARTS = 3, MAX_ENTITIES = 128, MAX_EVENTS = 16;
 const SPAWN_Z = 130, GATE_SPAWN_Z = 183, BASE_SPEED = 14, MAX_SPEED = 32;
 const NEAR = -15, VEHICLE_EXIT = 0;
@@ -100,7 +100,7 @@ function sideOccupied(e,z) {
   return e.obstacleType==='train' ? z<=1.1 && z+e.length>-.6 : z<=.65 && z>=-1;
 }
 function lanePathOpen(s,lane) {
-  return !s.entities.some(e=>e.lane===lane && e.kind==='obstacle' && !openSignature(e,s.elapsed) && sideOccupied(e,e.z) && (e.obstacleType==='train' ? e.variant==='closed' || surfaceAt(e,-e.z)>s.y+.18 : !clearsObstacle(e.obstacleType,getPose(s))));
+  return !s.entities.some(e=>e.lane===lane && e.kind==='obstacle' && sideOccupied(e,e.z) && (e.obstacleType==='train' ? e.variant==='closed' || surfaceAt(e,-e.z)>s.y+.18 : !clearsObstacle(e.obstacleType,getPose(s))));
 }
 function clearsObstacle(type, pose) {
   return type === 'train' || type === 'duckwall' && pose.action === 'slide' && pose.top <= .55 ||
@@ -122,7 +122,7 @@ function chooseRecovery(state,collided) {
         for(const e of probe.entities)e.z-=(probe.speed-(e.velocity||0))*dt;
         probe.elapsed+=dt*1000;advanceBody(probe,dt);
         for(const e of probe.entities){
-          if(e.z>.4 || e.z+(e.length||.4)<-.2 || openSignature(e,probe.elapsed) || e.gateBarrier && e.id===collided.id)continue;
+          if(e.z>.4 || e.z+(e.length||.4)<-.2 || e.gateBarrier && e.id===collided.id)continue;
           if(e.obstacleType==='train'?e.variant==='closed'||probe.y+.12<surfaceAt(e,-e.z):!clearsObstacle(e.obstacleType,getPose(probe))){safe=false;break;}
         }
       }
@@ -256,14 +256,55 @@ function fillRoad(s){
     s._nextRowDistance+=beat.gap;
   }
 }
-function fitsObstacle(s,lane,at,length,space){
+function fitsObstacle(s,lane,at,length,space,plannedAction=false){
   const world=s.distance+at;
-  if(intersects(s,lane,world-.8,world+length+.8))return false;
+  if(!plannedAction && intersects(s,lane,world-.8,world+length+.8))return false;
   return !s.entities.some(e=>e.lane===lane &&
     (e.kind==='obstacle'||e.kind==='magnet'||e.kind==='chest'||(e.kind==='coin'&&!e.requires&&!e.carrier)) &&
     e.z-(e.before||0)<at+length+space.after && e.z+(e.length||.6)+(e.after||0)>at-space.before);
 }
+function encounter(s,world,z,plan,indoor){
+  const biome=mapAt(s,z),row=s._row+1,previous=s._escapeLane;
+  const pressure=world>290 && plan.phase==='pressure' && ['hurdles','channel'].includes(plan.beat) && row>=(s._challengeDue||0);
+  const wide=!pressure && !indoor && ['volcano','harbor','desert','forest'].includes(biome) && row>=(s._signatureDue[biome]||3) && ['hurdles','guide','channel'].includes(plan.beat);
+  if(!wide&&!pressure)return false;
+  const speed=Math.min(MAX_SPEED,BASE_SPEED+world/70),variant=s._challengeIndex||0;
+  const route=wide?previous:previous===1?(plan.turn>0?2:0):1;
+  const primary=wide?worlds[biome].action:variant%2?'duckwall':'low';
+  const kinds=[0,1,2].map(l=>wide||l===route?primary:'wall');
+  if(!wide && variant%4===2)kinds[previous]='duckwall';
+  if(!wide && !indoor && variant%4===1)kinds[previous]='train';
+  // Validate all three footprints together, including takeoff, landing and the
+  // corridor used to change lanes. Never install part of a mandatory pattern.
+  const cruise=2+plan.difficulty*2;
+  let at=z+2;
+  for(;at<=z+17;at+=3){
+    if(s.gate && z<s.gate.z && at+15>s.gate.z-31)return false;
+    if(mapAt(s,at)!==biome)return false;
+    if(kinds.some((k,l)=>!fitsObstacle(s,l,at,k==='train'?at*cruise/speed+6.4:1,actionSpace(k,speed),true)))continue;
+    if(s.entities.some(e=>e.kind==='obstacle' && [previous,route].includes(e.lane) &&
+      e.z+(e.length||0)>at-speed*.68 && e.z<at))continue;
+    break;
+  }
+  if(at>z+17)return false;
+  const positions=kinds.map(k=>k==='train'?at+at*cruise/speed:at);
+  for(let l=0;l<3;l++){
+    const kind=kinds[l],space=actionSpace(kind,speed);
+    allocate(s,{kind:'obstacle',obstacleType:kind,lane:l,z:positions[l],row,length:0,routeLane:route,
+      requiredRow:true,wide,signature:wide?biome:null,before:space.before,after:space.after,pace:plan.phase,
+      ...(kind==='train'?{variant:'closed',velocity:-cruise,convoy:true}:{})});
+  }
+  s._nextRowDistance+=at-z;
+  reserve(s,route,world+at-z-9,world+at-z+plan.gap+3);
+  for(const f of [-1,0,1])allocate(s,{kind:'coin',lane:route,z:at+f*speed*.105,row,
+    height:primary==='low'?(f?1.32:1.56):.22,requires:primary==='low'?'jump':'slide'});
+  s._escapeLane=route;s._row=row;
+  if(wide){s._signatureDue[biome]=row+8;s._challengeDue=row+3;}
+  else{s._challengeIndex=variant+1;s._challengeDue=row+4;}
+  return true;
+}
 function spawnRoadBeat(s,world,z,plan,indoor){
+  if(encounter(s,world,z,plan,indoor))return;
   const previous=s._escapeLane, first=s._row===0;
   let route=previous;
   if(first)route=choose(s,[0,1,2]);
@@ -299,7 +340,7 @@ function spawnRoadBeat(s,world,z,plan,indoor){
     let kind=kinds[i];const lane=lanes[i];
     if(!kind)continue;
     const biome=mapAt(s,z),signature=worlds[biome];
-    const special=signature && !indoor && row>=(s._signatureDue[biome]||2) &&
+    const special=signature && !['volcano','harbor','forest'].includes(biome) && !indoor && row>=(s._signatureDue[biome]||2) &&
       (kind===signature.action || biome!=='classic' && ['low','overhead','duckwall'].includes(kind));
     if(special)kind=signature.action;
     const vehicle=['carrier','oncoming','freight','scout'].includes(kind);
@@ -400,10 +441,11 @@ function sideContact(state,direction){
 }
 function cross(state, entity, at) {
   entity.resolved = true;
+  // Exactly one contact across a continuous opening, including between lanes.
+  if(entity.wide && entity.lane!==clamp(Math.round(state.x/2.24)+1,0,2))return;
   if(entity.signature){
-    const clear=openSignature(entity,at)||!touchingLane(state,entity,1.01)||clearsObstacle(entity.obstacleType,getPose(state));
+    const clear=!touchingLane(state,entity,1.01)||clearsObstacle(entity.obstacleType,getPose(state));
     if(clear)entity.clearedAt=at;
-    if(openSignature(entity,at))return;
   }
   if (entity.kind === 'gate') {
     prepareGateBarriers(state, entity);
@@ -426,7 +468,7 @@ function cross(state, entity, at) {
       entity.collected = true;entity.pickedAt=state.elapsed;entity.pickX=entity.pulling?state.x:(entity.lane-1)*2.24;entity.pickY=entity.pulling?state.y+.92:height*1.65;
       state.coins++; emit(state, { type: 'coin', id: entity.id, amount: 1, total: state.coins });
     }
-  } else if (entity.kind === 'obstacle' && (entity.gateBarrier ? entity.lane===state.gate?.entryLane : touchingLane(state,entity,1.01))) {
+  } else if (entity.kind === 'obstacle' && (entity.gateBarrier ? entity.lane===state.gate?.entryLane : entity.wide||touchingLane(state,entity,1.01))) {
     const pose = getPose(state, at);
     if (entity.gateBarrier) {
       if (state.gate?.id === entity.gateId) state.gate.entryReleased = true;
@@ -439,13 +481,13 @@ function cross(state, entity, at) {
       const leaving=side!==0 && Math.sign(state.vx)===side && offset*side>=0 &&
         moveAge<210 && (Math.abs(offset)>.32 || moveAge<70 && Math.abs(state.vx)>2) && lanePathOpen(state,state.lane) &&
         !state.entities.some(e=>e.kind==='obstacle' && e.lane===state.lane && e.z>0 && e.z<state.speed*.23);
-      if(leaving){
+      if(leaving && !entity.wide){
         const correction=.42-entity.z;
         for(const e of state.entities)e.z+=correction;
         if(state.mapTunnel)state.mapTunnel.z+=correction;
         state.distance=Math.max(0,state.distance-correction);
         state.noseDodge=entity;state.noseDodgeUntil=state.elapsed+165;sideContact(state,-side);
-      }else if(Math.abs(offset)>.73 && Math.abs(state.vx)>1){
+      }else if(!entity.wide && Math.abs(offset)>.73 && Math.abs(state.vx)>1){
         const side=Math.sign(offset);
         state.x=(entity.lane-1)*2.24+side*(bodyClearance(entity)+.002);state.vx=0;state.lane=clamp(entity.lane+side,0,2);
         state.sideBlock=entity.id;entity.lastBumpIntent=state.moveIntent;sideContact(state,-side);

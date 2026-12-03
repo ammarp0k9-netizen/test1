@@ -25,11 +25,34 @@ test('every selectable start retains its district, signature and reserved lane w
    step(s,STEP);assert.equal(s.mapId,id);
    for(const e of s.entities)if(e.signature){
     assert.equal(e.signature,id);assert.equal(e.obstacleType,worlds[id].action);
-    assert.notEqual(e.lane,e.routeLane);found=true;
+    if(e.wide)assert.equal(new Set(s.entities.filter(o=>o.wide&&o.row===e.row).map(o=>o.lane)).size,3);
+    else assert.notEqual(e.lane,e.routeLane);
+    found=true;
    }
   }
   assert.ok(found,id);
  }
+});
+test('a wide encounter judges the action once, even during a lane change',()=>{
+ for(const id of ['harbor','volcano','forest'])for(const lateral of ['left','right',null])for(const correct of [true,false]){
+  const s=blank({mapId:id}),kind=worlds[id].action;
+  for(let lane=0;lane<3;lane++)s.entities.push({kind:'obstacle',obstacleType:kind,id:100+lane,signature:id,lane,z:2.18,length:0,wide:true,requiredRow:true});
+  if(correct)action(s,id==='harbor'||id==='forest'?'down':'jump');
+  advance(s,.067);if(lateral)action(s,lateral);advance(s,.14);
+  assert.equal(s.hearts,correct?3:2);
+ }
+});
+test('pressure can require a lane and an action, with a moving or static flank',()=>{
+ let rng=seeded(11);const s=fresh({random:rng,words:[]}),actions=new Set();let traffic=false;
+ for(let i=0;i<60*160&&!s.over;i++){
+  if(i%2===0){const k=steer(observation(s));if(k)action(s,k);}step(s,1/60);
+  if(i%10)continue;
+  for(const e of s.entities)if(e.requiredRow && e.lane===e.routeLane){
+   actions.add(e.obstacleType);
+   traffic||=s.entities.some(o=>o.row===e.row && o.convoy && o.cruise<0);
+  }
+ }
+ assert.deepEqual(actions,new Set(['low','duckwall']));assert.ok(traffic);
 });
 test('normal and question tunnels conceal rotation, and a tour visits all seven maps',()=>{
  const s=blank({mapId:'forest',rotateMaps:true,words:[]}),visited=new Set([s.mapId]);
@@ -46,7 +69,7 @@ test('normal and question tunnels conceal rotation, and a tour visits all seven 
  step(q,STEP);const gate=q.gate;assert.ok(gate?.destination);assert.equal(q.mapId,'harbor');
  gate.z=56-gate.length+.02;step(q,STEP);assert.equal(q.mapId,gate.destination);assert.ok(gate.z<0&&gate.z+gate.length>0);
 });
-test('hazard timing follows approach time, and ducking, jumping and the dark scanner have distinct outcomes',()=>{
+test('hazard timing follows approach time, and ducking, jumping and the metro bollards have distinct outcomes',()=>{
  for(const speed of [14,23,32]){
   const s=blank({mapId:'volcano'});s.distance=(speed-14)*70;s.entities.push({kind:'obstacle',signature:'volcano',obstacleType:'low',id:0,lane:0,z:2.12*speed,length:0});
   step(s,STEP);const e=s.entities[0];assert.equal(hazardProgress(e.cueSeconds,2.05,.78),0);
@@ -58,9 +81,9 @@ test('hazard timing follows approach time, and ducking, jumping and the dark sca
   s.entities.push({kind:'obstacle',signature:id,obstacleType:worlds[id].action,id:0,lane:1,z:2.0,length:0});
   if(move)action(s,move);advance(s,.18);return s.hearts;
  };
- assert.equal(contact('volcano','jump'),3);assert.equal(contact('volcano','down'),2);
+ assert.equal(contact('forest','down'),3);assert.equal(contact('volcano','jump'),3);assert.equal(contact('volcano','down'),2);
  assert.equal(contact('harbor','down'),3);assert.equal(contact('harbor','jump'),2);
- assert.equal(contact('neon',null,2100),3);assert.equal(contact('neon',null),2);
+ assert.equal(contact('neon','jump',2100),3);assert.equal(contact('neon',null),2);
 });
 test('three presets change real acceleration, apex, flight and crossing time',()=>{
  const results=[];
@@ -170,7 +193,8 @@ test('pressure rows close up in metres, release rows spread out, and coaches pas
   const hazards=s.entities.filter(e=>e.kind==='obstacle' && !e.gateBarrier);
   for(const e of hazards){
    const front=s.distance+e.z,end=front+(e.length||.4);
-   assert.ok(!s._corridors[e.lane].some(span=>front<span.to-.05 && end>span.from+.05));
+   if(!e.requiredRow)assert.ok(!s._corridors[e.lane].some(span=>front<span.to-.05 && end>span.from+.05));
+   else if(e.lane===e.routeLane)assert.ok(['low','duckwall','overhead'].includes(e.obstacleType));
    if(!e.coach||e.z<0||e.z>25)continue;
    const other=hazards.find(o=>o.coach && o.row===e.row && o.lane!==e.lane && Math.abs(o.z-e.z)<12);
    if(!other || other.velocity>=-.6 || e.velocity>=-.6)continue;

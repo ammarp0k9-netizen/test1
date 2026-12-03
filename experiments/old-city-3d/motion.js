@@ -1,4 +1,3 @@
-import {openSignature} from './worlds.js';
 export const LANE=2.24, UNIT=1.65, STEP=1/120;
 export const bodyClearance=e=>e.obstacleType==='train'||e.obstacleType==='duckwall'?1.53:1.38;
 export const tunes={
@@ -115,7 +114,7 @@ export function advanceBody(s,dt,onSideContact){
   s.roll=Math.max(0,s.roll-dt);s.landing=Math.max(0,s.landing-dt*4.4);
   let floor=0,support=null;
   for(const e of s.entities){
-    if(e.kind!=='obstacle'||e.gateBarrier||openSignature(e,s.elapsed))continue;
+    if(e.kind!=='obstacle'||e.gateBarrier||e.wide)continue;
     const train=e.obstacleType==='train', half=bodyClearance(e);
     if(train && Math.abs(s.x-(e.lane-1)*LANE)>1.01)e.frontEntry=false;
     if(!touchingLane(s,e,half))continue;
