@@ -26,6 +26,10 @@
   </header>
   <aside id="question" hidden><small>اختر معنى الكلمة</small><strong id="word" dir="auto"></strong><div id="answers" dir="ltr"><span></span><span></span><span></span></div></aside>
   <output id="feedback" hidden aria-live="polite"></output>
+  <div id="magnet-meter" role="progressbar" aria-label="مدة المغناطيس المتبقية" aria-valuemin="0" aria-valuemax="7" hidden>
+    <canvas id="magnet-icon" width="80" height="80" aria-hidden="true"></canvas>
+    <svg viewBox="0 0 48 48" aria-hidden="true"><rect class="track" x="2" y="2" width="44" height="44" rx="11"/><rect id="magnet-time" x="2" y="2" width="44" height="44" rx="11" pathLength="1" stroke-dasharray="1 1"/></svg>
+  </div>
   <section id="panel" aria-labelledby="title">
     <p id="eyebrow"><i></i><span id="context">تجربة الجري ثلاثية الأبعاد</span></p>
     <h1 id="title">المدينة القديمة</h1>

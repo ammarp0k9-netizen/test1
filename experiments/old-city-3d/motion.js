@@ -9,7 +9,7 @@ export const vehicleKind={sand:{height:1.55,length:12,ramp:4},bus:{height:2.05,l
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function initializeBody(s,tuning=tunes.lively){
   Object.assign(s,{tuning,x:0,vx:0,y:0,vy:0,roll:0,landing:0,impactPower:0,grounded:true,diving:false,
-    support:null,roofOrigin:0,ground:0,moveIntent:0,lastMoveAt:-1000,phase:0,turn:0,contacts:0,steps:0,landSerial:0,latchedSurface:'stone'});
+    support:null,roofOrigin:0,airCarry:0,previousX:0,laneTravel:null,ground:0,moveIntent:0,lastMoveAt:-1000,phase:0,turn:0,contacts:0,steps:0,landSerial:0,latchedSurface:'stone'});
 }
 export function touchingLane(s,e,half){return Math.abs(s.x-(e.lane-1)*LANE)<half;}
 export function surfaceAt(e,pos){
@@ -24,8 +24,8 @@ export function decorate(e,s){
   }
   e.variant ||= e.safeRoute ? (roll<.4?'bus':roll<.7?'car':'sand') :
     (roll<.24?'bus':roll<.46?'car':roll<.66?'closed':roll<.84?'sand':'deck');
-  e.length=vehicleKind[e.variant].length;
-  e.velocity ??= (e.variant==='bus'||e.variant==='car') ? 2.8+s._random()*1.8 :
+  e.length=e.coach?13.4:vehicleKind[e.variant].length;
+  e.velocity ??= (e.variant==='bus'||e.variant==='car') ? 1.65+s._random()*1.25 :
     (s._random()<.55?0:-1.4-s._random());
   e.cruise=e.velocity;e.wheelTravel=0;
 }
@@ -35,7 +35,17 @@ export function advanceTraffic(s,dt){
   for(const car of s.entities){
     if(car.obstacleType!=='train'||!car.cruise)continue;
     const forward=car.cruise>0,dir=forward?1:-1;
-    let speed=Math.abs(car.cruise)*(1+.45*clamp((s.distance-220)/1800,0,1));
+    let speed=Math.abs(car.cruise)*(car.coach?1:1+1.05*clamp((s.distance-180)/1650,0,1));
+    if(car.pace){
+      const nose=s.distance+car.z,tail=nose+car.length;
+      for(const span of s._corridors[car.lane]){
+        const gap=forward?span.from-tail:nose-span.to;
+        if(forward?span.to>nose:span.from<tail)speed=Math.min(speed,Math.max(0,gap-.5)*1.6);
+      }
+      if(s.gate && forward && car.z<s.gate.z){
+        speed=Math.min(speed,Math.max(0,s.gate.z-car.z-car.length-26)*1.4);
+      }
+    }
     for(const other of s.entities){
       if(other===car || other.kind!=='obstacle' || car.lane!==other.lane)continue;
       if(forward ? other.z<car.z : other.z>car.z)continue;
@@ -65,6 +75,7 @@ export function input(s,key){
   }
   if(key==='jump'&&s.grounded){
     s.roofOrigin=s.support?s.y:0;
+    s.airCarry=s.support?.velocity||0;
     s.grounded=false;s.support=null;s.roll=0;s.diving=false;s.landing=0;s.vy=s.tuning.launch;return true;
   }
   if(key==='down'){
@@ -84,8 +95,20 @@ export function poseAt(s){
 }
 export function advanceBody(s,dt,onSideContact){
   const t=s.tuning,oldX=s.x,oldY=s.y,oldSupport=s.support;
-  const off=s.x-(s.lane-1)*LANE,damp=Math.exp(-t.rate*dt),v=s.vx+t.rate*off;
-  s.x=(s.lane-1)*LANE+(off+v*dt)*damp;s.vx=(s.vx-t.rate*v*dt)*damp;
+  s.previousX=oldX;
+  const target=(s.lane-1)*LANE;
+  if(target!==s.x){
+    let move=s.laneTravel;
+    if(!move || move.target!==target || Math.abs(s.x-move.last)>.002){
+      const span=target-s.x, duration=5.08/t.rate*Math.sqrt(Math.max(.24,Math.abs(span)/LANE));
+      move=s.laneTravel={target,from:s.x,span,duration,time:0,last:s.x,tangent:clamp(s.vx*duration/span,0,1.45)};
+    }
+    move.time+=dt;
+    const u=Math.min(1,move.time/move.duration);
+    const f=u*u*(3-2*u)+move.tangent*u*(1-u)*(1-u);
+    move.last=s.x=u===1?target:move.from+move.span*f;
+    s.vx=move.span*(6*u*(1-u)+move.tangent*(1-u)*(1-3*u))/move.duration;
+  }else{s.laneTravel=null;s.vx=0;}
   s.turn+=(clamp(s.vx/12,-1,1)-s.turn)*(1-Math.exp(-dt*21));
   s.roll=Math.max(0,s.roll-dt);s.landing=Math.max(0,s.landing-dt*4.4);
   let floor=0,support=null;
@@ -118,12 +141,16 @@ export function advanceBody(s,dt,onSideContact){
       floor=deck;support=e;
     }
   }
-  if(oldSupport&&!support && s.grounded && oldY>.04){s.grounded=false;s.roofOrigin=oldY;s.vy=0;}
+  if(oldSupport && s.grounded && oldY-floor>.11){
+    s.grounded=false;s.runOff=true;s.roofOrigin=oldY;s.vy=1.05;s.airCarry=oldSupport.velocity||0;
+  }
   s.ground=floor;
   if(!s.grounded){
-    s.vy-=(s.vy>0?t.rise:t.fall)*(s.diving?1.4:1)*dt;s.y+=s.vy*dt;
+    const gravity=s.roofOrigin>.4 && s.runOff && !s.diving?26:(s.vy>0?t.rise:t.fall);
+    s.vy-=gravity*(s.diving?1.4:1)*dt;s.y+=s.vy*dt;
     if(s.vy<=0 && s.y<=floor+.001){
       s.y=floor;s.impactPower=s.diving?1:clamp(-s.vy/20,.30,.73);s.grounded=true;s.landing=1;s.landSerial++;
+      s.hardLanding=s.diving;s.airCarry=0;s.runOff=false;
       if(s.diving)s.roll=t.roll;s.diving=false;s.vy=0;
     }
   }else s.y=floor;
@@ -131,6 +158,6 @@ export function advanceBody(s,dt,onSideContact){
   if(s.grounded)s.roofOrigin=support?floor:0;
   if(s.grounded)s.latchedSurface=support?.variant||'stone';
   const oldPhase=s.phase;
-  s.phase+=dt*Math.min(19,10.4+s.speed*.30);
+  s.phase+=dt*(9.4+Math.min(32,s.speed)*.145);
   if(s.grounded && !s.roll && Math.floor(oldPhase/Math.PI)!==Math.floor(s.phase/Math.PI))s.steps++;
 }

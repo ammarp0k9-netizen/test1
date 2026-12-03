@@ -6,7 +6,9 @@ import {steer,observation} from './test-driver.mjs';
 import {sandboxVault} from './demo-vault.js';
 import {exampleRound} from './recovery-preview.js';
 import {explorer} from './explorer.js';
-import {Vector3} from './vendor/three.module.min.js';
+import {Vector3,Mesh,MeshBasicMaterial,Raycaster} from './vendor/three.module.min.js';
+import {trafficGeometry} from './traffic.js';
+import {nextBeat} from './road-plan.js';
 
 const seeded=n=>()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
 function blank(extra={}){const s=fresh({random:seeded(7),...extra});s.entities.length=0;s._nextRowAt=Infinity;return s;}
@@ -101,6 +103,48 @@ test('opening rows vary, with visible traffic, different clear lanes and reachab
    assert.ok(roof);assert.equal(s.hearts,3);assert.equal(s.coins,1);
  }
 });
+test('pressure rows close up in metres, release rows spread out, and coaches pass an open lane',()=>{
+ const spacing=(world)=>{
+  const state={_random:seeded(5)},gaps={};
+  for(let i=0;i<24;i++){
+   const {phase,gap}=nextBeat(state,world);
+   (gaps[phase]??=[]).push(gap);
+  }
+  return gaps;
+ };
+ const early=spacing(50),late=spacing(2100);
+ assert.ok(Math.max(...late.pressure)<Math.min(...early.pressure));
+ assert.ok(Math.min(...late.recovery)>Math.max(...late.pressure)+7);
+ const s=fresh({random:seeded(7)});let earlySpeed=0,lateSpeed=0,movingPasses=0,inside=0;
+ for(let i=0;i<60*145;i++){
+  if(i%2===0){const key=steer(observation(s));if(key)action(s,key);}
+  step(s,1/60);if(i%12)continue;
+  const hazards=s.entities.filter(e=>e.kind==='obstacle' && !e.gateBarrier);
+  for(const e of hazards){
+   const front=s.distance+e.z,end=front+(e.length||.4);
+   assert.ok(!s._corridors[e.lane].some(span=>front<span.to-.05 && end>span.from+.05));
+   if(!e.coach||e.z<0||e.z>25)continue;
+   const other=hazards.find(o=>o.coach && o.row===e.row && o.lane!==e.lane && Math.abs(o.z-e.z)<12);
+   if(!other || other.velocity>=-.6 || e.velocity>=-.6)continue;
+   movingPasses++;
+   if(s.distance<600)earlySpeed=Math.max(earlySpeed,-e.velocity);
+   if(s.distance>1850)lateSpeed=Math.max(lateSpeed,-e.velocity);
+  }
+  if(s.gate?.resolved && -s.gate.z>35 && s.gate.z+s.gate.length>65 && hazards.some(e=>e.tunnelId===s.gate.id && e.z>5 && e.z<65))inside++;
+ }
+ assert.ok(earlySpeed>0 && lateSpeed>earlySpeed+2 && movingPasses>5 && inside>0,JSON.stringify({earlySpeed,lateSpeed,movingPasses,inside}));
+});
+test('moving car rack and cabin have a single visible roof face throughout their length',()=>{
+ const g=trafficGeometry('car'),mat=new MeshBasicMaterial(),mesh=new Mesh(g,mat);
+ const ray=new Raycaster(),down=new Vector3(0,-1,0);
+ for(let z=3.04;z<7.55;z+=.097){
+  ray.set(new Vector3(.183,5,-z),down);
+  const hits=ray.intersectObject(mesh,false);
+  assert.ok(hits.length && Math.abs(hits[0].point.y-vehicleKind.car.height)<.002);
+  assert.ok(!hits[1] || hits[1].distance-hits[0].distance>.002);
+ }
+ g.dispose();mat.dispose();
+});
 test('edge and vehicle grazes share a timed warning, with one loss for a second distinct bump',()=>{
  for(const dir of ['left','right']){
    const s=blank();action(s,dir);advance(s,.24);action(s,dir);step(s,STEP);
@@ -129,6 +173,24 @@ test('a moving bus slows behind a barrier and its roof coins keep the same offse
    assert.equal(coin.velocity,bus.velocity);assert.ok(Math.abs(coin.z-bus.z-10)<1e-7);
  }
  assert.ok(bus.velocity<.2 && bus.wheelTravel>0);
+});
+test('stepping from a bus onto a lower car preserves a forward airborne arc',()=>{
+ const s=blank(),bus=truck(s,1,-14.99,'bus',3),car=truck(s,1,.05,'car',3);
+ bus.length=15;car.length=7.6;Object.assign(s,{y:2.05,ground:2.05,support:bus});
+ let airborne=0,highest=s.y,walked=0,before=s.distance;
+ for(let i=0;i<50;i++){
+  const prev=s.y;step(s,STEP);
+  assert.ok(prev-s.y<.13);
+  if(!s.grounded){airborne++;highest=Math.max(highest,s.y);assert.equal(s.airCarry,3);}
+  if(airborne && s.grounded){assert.equal(s.support,car);walked=s.distance-before;break;}
+ }
+ assert.ok(airborne>=30 && highest>2.05 && walked>4);
+});
+test('warnings flash both approaching vehicles, sound once per group and ignore parked traffic',()=>{
+ const s=blank(),a=truck(s,1,15,'closed',-3),b=truck(s,2,16,'closed',-3),parked=truck(s,0,12,'closed',0);
+ let horns=0;
+ for(let i=0;i<25;i++){step(s,STEP);horns+=s.events.filter(e=>e.type==='vehicle-warning').length;}
+ assert.equal(horns,1);assert.ok(a.warnedAt && b.warnedAt);assert.equal(parked.warnedAt,undefined);
 });
 test('grounded stride places a boot on the street and a collected coin remains available for its glow',()=>{
  const s=blank(),h=explorer({skin:'#d8a579',legs:'#173d51'});

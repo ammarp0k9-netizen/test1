@@ -4,8 +4,8 @@ import {BLOCK,cityBlock,skyline} from './city.js';
 import {explorer} from './explorer.js';
 import {propGeometry} from './props.js';
 import {streetShade} from './sunlight.js';
-import {LANE,UNIT} from './motion.js';
-import {trafficGeometry} from './traffic.js';
+import {LANE,UNIT,vehicleKind} from './motion.js';
+import {trafficGeometry,paintMagnetIcon} from './traffic.js';
 import {harbour} from './harbour.js';
 
 export const levels={
@@ -16,7 +16,7 @@ export const levels={
 export function createView(canvas,palette,quality) {
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:matchMedia('(pointer:fine)').matches,powerPreference:'high-performance'});
   renderer.setClearColor(0,0);
-  const scene=new T.Scene(), camera=new T.PerspectiveCamera(54,1,.13,155);
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(54,1,.26,155);
   scene.fog=new T.Fog(0xf1cdaa,25,104);
   const hemi=new T.HemisphereLight(0xe8f4ff,0xf1c9ad,1.91);scene.add(hemi);
   const dayAmbient=new T.Color(0xe8f4ff), nightAmbient=new T.Color(0xb1c8ed), daySun=new T.Color(0xffedca),moon=new T.Color(0xaec8ff);
@@ -31,6 +31,8 @@ export function createView(canvas,palette,quality) {
   distanceLayer.material=new T.MeshBasicMaterial({vertexColors:true,fog:false});scene.add(distanceLayer);
   const floor=new T.Mesh(new T.PlaneGeometry(220,160).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xe6bf9b}));
   floor.position.set(0,-7.79,-73);scene.add(floor);
+  const distantRoad=new T.Mesh(new T.PlaneGeometry(9.9,104).rotateX(-Math.PI/2),new T.MeshLambertMaterial({color:0xc9a386}));
+  distantRoad.position.set(0,-.06,-97);scene.add(distantRoad);
   const sea=harbour();scene.add(sea.mesh);
   const shade=streetShade();scene.add(shade.mesh);
   const hero=explorer(palette);scene.add(hero.root);
@@ -45,14 +47,21 @@ export function createView(canvas,palette,quality) {
   const enamel=new T.MeshPhongMaterial({vertexColors:true,emissive:0x370509,specular:0xffd7d9,shininess:42});
   const glowColors={chest:new T.Color(0xcf83ff),magnet:new T.Color(0xff2936)};
   const baseProps=['barrier','truck','awning','coin','cart'];
-  for(const kind of [...baseProps,'sand','deck','bus','car','van','wheel','chest','magnet','punishment','crossbar','portal','tunnel','dust','star']){
+  for(const kind of [...baseProps,'sand','deck','bus','car','van','coach','wheel','chest','magnet','punishment','crossbar','portal','tunnel','dust','star']){
     const material=kind==='coin'?gold:kind==='chest'?treasure:kind==='magnet'?enamel:surface;
     const mesh=new T.InstancedMesh(baseProps.includes(kind)?propGeometry(kind):trafficGeometry(kind),material,kind==="wheel"?192:kind==="coin"?128:kind==='star'?144:64);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled=false;
     scene.add(mesh);pools[kind]=mesh;
   }
+  paintMagnetIcon(document.getElementById('magnet-icon'),pools.magnet.geometry);
   const glow=new T.InstancedMesh(shadowPlane,new T.MeshBasicMaterial({map:pickupLightTexture(),transparent:true,depthWrite:false,blending:T.AdditiveBlending}),8);
   glow.frustumCulled=false;scene.add(glow);pools.glow=glow;
+  const signals=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:glow.material.map,color:0xffde8b,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),24);
+  signals.frustumCulled=false;scene.add(signals);pools.signal=signals;
+  const passedSigns=Array.from({length:3},()=>{
+    const m=new T.Mesh(pools.awning.geometry,new T.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false}));
+    m.visible=false;scene.add(m);return m;
+  });
   const dummy=new T.Object3D();
   const blocks=[],templates=new Map();
   // Only visible blocks are constructed. Keep bounded templates for repeated streets.
@@ -66,7 +75,7 @@ export function createView(canvas,palette,quality) {
     while(blocks.length<count){const m=new T.Mesh(undefined,surface);m.userData.block=-1;scene.add(m);blocks.push(m);}
     for(let i=0;i<blocks.length;i++){blocks[i].visible=i<count;blocks[i].userData.block=-1;}
   }
-  let w=1,h=1,camX=0,camY=0,followX=0,followY=0,scale=1,slow=0,healthy=0,ratio=1;
+  let w=1,h=1,camX=0,camY=0,followX=0,followY=0,scale=1,slow=0,healthy=0,ratio=1,lensSpeed=0;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function resize() {
     w=Math.max(1,canvas.clientWidth);h=Math.max(1,canvas.clientHeight);
@@ -78,7 +87,7 @@ export function createView(canvas,palette,quality) {
   }
   function setQuality(q){
     quality=q;scale=1;slow=healthy=0;
-    scene.fog.near=48;scene.fog.far=106;
+    scene.fog.near=58;scene.fog.far=134;
     configureBlocks();resize();
   }
   function budget(dt){
@@ -106,7 +115,7 @@ export function createView(canvas,palette,quality) {
     c.font='bold 42px Tahoma, sans-serif';c.fillStyle='#fff2d4';
     options.forEach((word,i)=>c.fillText(word,128+256*i,39,224));labelTex.needsUpdate=true;
   }
-  function render(s,dt,idle=false,snap=false){
+  function render(s,dt,idle=false,snap=false,frameFraction=1){
     if(renderedRound!==s){
       renderedRound=s;lastStep=s.steps;lastLand=s.landSerial;
       for(const p of prints)p.birth=-10000;
@@ -142,8 +151,9 @@ export function createView(canvas,palette,quality) {
       distanceLayer.material.color.setRGB(1-night*.78,1-night*.70,1-night*.54);
       canvas.parentElement.style.setProperty('--night',night.toFixed(3));
     }
-    hero.pose(s,dt,idle);
-    footShadow.position.set(s.x+.05,s.ground+.029,.06);
+    const displayX=snap||s.impact||Math.abs(s.previousX-s.x)>.36?s.x:s.previousX+(s.x-s.previousX)*frameFraction;
+    hero.pose(s,dt,idle,displayX);
+    footShadow.position.set(displayX+.05,s.ground+.029,.06);
     const shadowSize=1-.19*Math.min(1.5,Math.max(0,s.y-s.ground))+.08*s.landing;
     footShadow.scale.set(1.05*shadowSize,1,1.28*shadowSize);
     shadowBatch.count=0;
@@ -163,10 +173,11 @@ export function createView(canvas,palette,quality) {
       if(weight>0)place(shadowBatch,p.x,s.ground+.032,p.z,0,.22+.13*weight,.31+.16*weight);
     }
     for(const key of keys)pools[key].count=0;
+    for(const sign of passedSigns)sign.visible=false;
     if(passage){
       const skip=Math.max(0,Math.floor((-passage.z-10)/8));
       for(let i=skip;i<Math.ceil(passage.length/8);i++){
-        const rel=passage.z+i*8;if(rel>104)break;
+        const rel=passage.z+i*8;if(rel>132)break;
         place(pools.tunnel,0,0,-rel,0,1,Math.min(8,passage.length-i*8)/8);
       }
     }
@@ -195,7 +206,7 @@ export function createView(canvas,palette,quality) {
         }
         continue;
       }
-      if(e.collected || e.kind==='gate' || e.z>102 || e.z+(e.length||0)<-9)continue;
+      if(e.collected || e.kind==='gate' || e.z>132 || e.z+(e.length||0)<-9)continue;
       const x=(e.lane-1)*LANE,z=-e.z;
       if(e.kind==='coin'){
         const angle=s.elapsed*.0027+e.id*.17, height=(e.height??.44)*UNIT;
@@ -215,16 +226,28 @@ export function createView(canvas,palette,quality) {
       }
       if(e.obstacleType==='train'){
         const closed=e.variant==='closed',van=closed&&e.id%2===0;
-        if(closed && !van)place(pools.truck,x,0,z-e.length/2,0,1,e.length/4.24,1.13);
+        if(e.coach)place(pools.coach,x,0,z);
+        else if(closed && !van)place(pools.truck,x,0,z-e.length/2,0,1,e.length/4.24,1.13);
         else place(pools[van?'van':e.variant],x,0,z);
         {
           for(const side of [-1,1])for(const frac of (e.variant==='bus'||e.variant==='car'?[.45,.89]:[.24,.82]))
             place(pools.wheel,x+side*.86,.36,z-frac*e.length,0,1,1,1,(e.wheelTravel||0)/.34);
         }
         place(shadowBatch,x+.06,.024,z-e.length*.50,0,2.15,e.length+.2);
+        const age=s.elapsed-e.warnedAt;
+        if(age>=0 && age<720){
+          const wave=reduced.matches?Math.sin(Math.PI*age/720):Math.sin(Math.PI*age/360)**2;
+          const size=.13+.49*wave, closed=e.variant==='closed';
+          const tip=closed?z+(e.coach?.112:e.id%2===0?-.025:.055):z-vehicleKind[e.variant].ramp+.09;
+          for(const side of [-1,1])place(signals,x+side*.62,e.coach?.91:closed?1.03:.72,tip,0,size,1,size);
+        }
       }else{
         const type=e.gateBarrier?'punishment':e.obstacleType==='wall'?'cart':e.obstacleType==='low'?'barrier':e.obstacleType==='overhead'?'crossbar':'awning';
-        place(pools[type],x,0,z,0,1,1,type==='cart'?1.57:1);place(shadowBatch,x+.05,.024,z,0,2.12,1.09);
+        if(type==='awning' && e.z<0){
+          const sign=passedSigns[e.lane],alpha=Math.max(0,1+e.z/3.4);
+          if(alpha>0){sign.visible=true;sign.position.set(x,0,z);sign.material.opacity=alpha*alpha;}
+        }else place(pools[type],x,0,z,0,1,1,type==='cart'?1.57:1);
+        place(shadowBatch,x+.05,.024,z,0,2.12,1.09);
       }
     }
     if(lastLand!==s.landSerial || lastStep!==s.steps){
@@ -254,13 +277,21 @@ export function createView(canvas,palette,quality) {
     shadowBatch.instanceMatrix.needsUpdate=true;
     if(glow.count)glow.instanceColor.needsUpdate=true;
     const mobile=w<h, motion=reduced.matches ? .4 : 1;
-    const track=s.x*(mobile ? .58 : .57), lift=s.ground*.82+(s.y-s.ground)*(mobile?.24:.33)*motion;
+    const targetLens=(idle||reduced.matches)?0:Math.min(1,s.distance/1260);
+    lensSpeed+=(targetLens-lensSpeed)*(snap?1:1-Math.exp(-dt*.95));
+    const fov=(mobile?66:53)+lensSpeed*(mobile?1.6:2.2);
+    if(Math.abs(camera.fov-fov)>.025){camera.fov=fov;camera.updateProjectionMatrix();}
+    const base=s.grounded?s.ground:Math.min(s.y,s.roofOrigin);
+    const track=displayX*(mobile ? .58 : .57), lift=base*.75+(s.y-base)*(mobile?.24:.33)*motion;
     const ease=snap?1:1-Math.exp(-dt*11);
     followX+=(track-followX)*ease;camX+=(followX-camX)*ease;
     followY+=(lift-followY)*ease;camY+=(followY-camY)*ease;
-    const back=mobile?Math.max(6.4,3.30/camera.aspect):5.15;
-    camera.position.set(camX, (mobile?2.78:2.57)+camY,back);
-    camera.lookAt(camX*(mobile ? .95 : .62),1.37+camY*.87,-8.4);
+    const back=mobile?Math.max(6.85,3.48/camera.aspect):5.54;
+    const landAge=(1-s.landing)/4.4;
+    const landingStrength=s.hardLanding?.12:.057*s.impactPower;
+    const kick=!reduced.matches && s.landing>0 && landAge<.19?-landingStrength*Math.sin(landAge*48)*Math.exp(-landAge*19):0;
+    camera.position.set(camX, (mobile?3.57:3.22)+camY+kick,back);
+    camera.lookAt(camX*(mobile ? .95 : .62),1.50+camY*.87+kick*.38,-8.4);
     // Keep the horizon level during lane changes and landings.
     distanceLayer.position.x=camX*.79;
     renderer.render(scene,camera);

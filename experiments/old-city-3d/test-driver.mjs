@@ -18,7 +18,8 @@ export function steer(s){
   const cost=l=>{
     let score=Math.abs(l-lane)*.55+(reachable(l)?0:30);
     for(const e of group.filter(e=>e.lane===l)){
-      if(e.kind==='train')score+=['sand','bus','car'].includes(e.variant)?0:e.variant==='deck'?1.8:8;
+      // Exercise optional ramps on clear approaches as well as the street route.
+      if(e.kind==='train')score+=['sand','bus','car'].includes(e.variant)?-.85:e.variant==='deck'?1.8:8;
       else score+=e.kind==='wall'?8:1.4;
     }
     for(const e of hazards)if(e.lane===l && travel(e)>at+.30 && travel(e)<at+.82)score+=.38;

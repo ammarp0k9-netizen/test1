@@ -43,6 +43,7 @@ function processEvents(){
   for(const e of state.events){
     if(e.type==='coin')audio.play('coin');if(e.type==='gate'&&e.correct)audio.play('gate');
     if(e.type==='gate-approach')speech.read(state.gate);
+    if(e.type==='vehicle-warning')audio.horn(e.side,e.coach);
     if(e.type==='magnet')toast('المغناطيس يجذب العملات',1400);
     if(e.type==='gate')toast(e.correct?'إجابة صحيحة':'المعنى الصحيح · '+e.correctMeaning);
     if(e.type==='map-arrival')toast(state.mapId==='viaduct'?'جسر القناطر':'سوق المدينة');
@@ -74,6 +75,14 @@ function statLine(){
   $('stats').textContent=Math.round(fps)+' FPS · '+m.calls+' draws · '+Math.round(m.triangles/1000)+'k tris';
 }
 function score(force=false){
+  const meter=$('magnet-meter'),left=Math.max(0,state.magnetUntil-state.elapsed);
+  meter.hidden=mode!=='play'||left===0;
+  if(!meter.hidden){
+    $('magnet-time').style.strokeDashoffset=String(1-Math.min(1,left/6500));
+    meter.classList.toggle('expiring',left<1450);
+    const remaining=String(Math.ceil(left/1000));
+    if(meter.getAttribute('aria-valuenow')!==remaining)meter.setAttribute('aria-valuenow',remaining);
+  }
   if(hintsOn && mode==='play' && !state.gate && state.elapsed>lastHint+4100 && noticeUntil<=state.elapsed){
     const e=state.entities.find(e=>e.kind==='obstacle'&&e.lane===state.lane&&e.z>7&&e.z<13&&!e.resolved);
     if(e){const h=e.obstacleType==='train'?({sand:'اصعد على حمولة الرمل',deck:'اقفز إلى السطح الخشبي',closed:'غيّر الحارة',bus:'اصعد إلى سقف الباص من المنحدر',car:'اصعد من لوح السيارة'})[e.variant]:e.obstacleType==='low'?'اقفز فوق الحاجز':e.obstacleType==='wall'?'تجاوز العربة من الجانب':'تدحرج تحت العارضة';toast(h,680);lastHint=state.elapsed;}
@@ -98,7 +107,7 @@ function show(next){
   const active=next==='play', initial=next==='ready';
   $('settings').hidden=active;
   $('options').hidden=next!=='paused'&&next!=='over';$('vault').hidden=true;
-  if(!active){$('question').hidden=true;$('feedback').hidden=true;}
+  if(!active){$('question').hidden=true;$('feedback').hidden=true;$('magnet-meter').hidden=true;}
   panel.hidden=active;$('score').hidden=initial;$('pause').hidden=!active;
   $('again').hidden=next!=='paused';$('quality-wrap').hidden=active;
   $('full').hidden=!supportsFull || (active && coarse.matches);
@@ -117,7 +126,7 @@ function loop(time){
   // Discard background stalls, integrate ordinary slow frames with small collision steps.
   const dt=Math.min(.20,realDt);accumulator+=dt;
   while(accumulator>=STEP && !state.hit){step(state,STEP);processEvents();accumulator-=STEP;}
-  view.render(state,dt);score();
+  view.render(state,dt,false,false,Math.min(1,accumulator/STEP));score();
   if(realDt>0){view.budget(realDt);count++;seconds+=realDt;}
   if(seconds>=.55){fps=count/seconds;count=0;seconds=0;statLine();}
   if(state.hit){audio.pause();speech.cancel();show('over');statLine();return;}
@@ -171,6 +180,7 @@ quality.onchange=()=>{view?.setQuality(quality.value);resize();};
 function playerInput(key){
   const accepted=action(state,key);
   if(accepted && (key==='left'||key==='right'))audio.whoosh(key==='left'?-1:1);
+  if(accepted && (key==='jump'||key==='down'))audio.whoosh(0,key);
 }
 const bindings={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',Space:'jump',KeyW:'jump',ArrowDown:'down',KeyS:'down'};
 addEventListener('keydown',e=>{

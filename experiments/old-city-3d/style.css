@@ -67,3 +67,10 @@ h1{font-size:clamp(36px,4.7vw,64px);line-height:1.30;margin:0 0 3px;letter-spaci
 .choice button[aria-pressed=true]{background:#f7cd83;color:#244344}.preview-actions button{font-size:12px}
 @media(max-height:470px){#preview-controls{width:min(315px,44vw);padding:8px;bottom:6px}#preview-controls p{font-size:11px}}
 #extra-settings{font-size:12px;margin:5px 0}#extra-settings label{display:block;padding:2px 0}#preview-controls{max-height:76dvh;overflow:auto}
+#magnet-meter{position:absolute;bottom:max(7vh,calc(env(safe-area-inset-bottom) + 14px));left:max(14px,env(safe-area-inset-left));width:48px;height:48px;border-radius:12px;background:#25363ded;pointer-events:none}
+#magnet-meter canvas{position:absolute;inset:5px;width:38px;height:38px}
+#magnet-meter svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:3;stroke-linecap:round}
+#magnet-meter .track{stroke:#705c60}#magnet-time{stroke:#ffb0a0}
+#magnet-meter.expiring canvas,#magnet-meter.expiring svg{animation:magnet-warning .65s ease-in-out infinite alternate}
+@keyframes magnet-warning{to{opacity:.52}}
+@media(prefers-reduced-motion:reduce){#magnet-meter.expiring canvas,#magnet-meter.expiring svg{animation:none}#magnet-meter.expiring{outline:2px solid #ffe6bc}}
