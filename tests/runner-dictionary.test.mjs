@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const quiz = await readFile(new URL('../js/quiz.js', import.meta.url), 'utf8');
-const runner = await readFile(new URL('../js/gate-runner.js', import.meta.url), 'utf8');
+const audioSource = (await readFile(new URL('../js/runner3d/runner-audio.js', import.meta.url), 'utf8')).replaceAll('export function', 'function');
 const start = quiz.slice(quiz.indexOf('let dictionaryRunnerPreparing ='), quiz.indexOf('let personalQuizPreparation ='));
 const summary = quiz.slice(quiz.indexOf('function refreshQuizSettingsSummary()'), quiz.indexOf('function startConfiguredQuiz()'));
 const practice = quiz.slice(quiz.indexOf('const personalQuizPracticeLockCopy ='), quiz.indexOf('function refreshQuizAvailableCount()'));
@@ -69,7 +69,7 @@ test('correct-gate sound differs from coins and obeys the same mute switch', () 
     close() { return Promise.resolve(); }
   }
   const root = { AudioContext: Audio };
-  const code = runner.slice(runner.indexOf('function createCoinAudio()'), runner.indexOf('async function launch(context)'));
+  const code = audioSource;
   vm.runInNewContext(code + ';window.audio=createCoinAudio()', { window: root, localStorage: { getItem: () => '1', setItem() {} } });
   root.audio.unlock(); root.audio.play(); const coins = notes.splice(0);
   root.audio.play('gate'); assert.equal(notes.length, 3); assert.notDeepEqual(notes, coins);
@@ -81,7 +81,7 @@ test('question narration reads English once per gate, never meanings, independen
   const said = [], saved = new Map([['lootlingua.runner.sound.v1', '0']]); let cancelled = 0;
   const root = { SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     speechSynthesis: { getVoices: () => [{ lang: 'ar' }, { lang: 'en-US' }], speak: value => said.push(value), cancel: () => { cancelled++; } } };
-  const code = runner.slice(runner.indexOf('function createQuestionSpeech()'), runner.indexOf('function createCoinAudio()'));
+  const code = audioSource;
   vm.runInNewContext(code + ';window.narrator=createQuestionSpeech()', { window: root, localStorage: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) } });
   const narrator = root.narrator, gate = { id: 1, word: 'bridge', options: ['جسر', 'نهر', 'كتاب'], correctMeaning: 'جسر' };
   narrator.read(gate); narrator.read(gate);

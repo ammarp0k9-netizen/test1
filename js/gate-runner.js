@@ -172,7 +172,7 @@
     });
     const css = document.querySelector('link[data-runner-style]');
     const styles = css ? Promise.resolve() : new Promise((resolve, reject) => {
-      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'runner.css?v=runner-motion-1';
+      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'runner.css?v=site-runner-3d-1';
       link.dataset.runnerStyle = ''; link.onload = resolve; link.onerror = () => { link.remove(); reject(new Error('Runner styles unavailable')); };
       document.head.append(link);
     });
@@ -190,81 +190,6 @@
   function button(label, cls, action) {
     const result = node('button', cls, label); result.type = 'button'; result.addEventListener('click', action); return result;
   }
-  function createQuestionSpeech() {
-    const key = 'lootlingua.runner.question-speech.v1';
-    const supported = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
-    let enabled = true, current = null, lastGate = null;
-    try { enabled = localStorage.getItem(key) !== 'off'; } catch {}
-    function cancel() {
-      if (!current) return;
-      current = null;
-      try { window.speechSynthesis.cancel(); } catch {}
-    }
-    return {
-      get enabled() { return enabled; }, supported, cancel,
-      toggle() { enabled = !enabled; try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch {} if (!enabled) cancel(); },
-      read(gate) {
-        if (!gate || gate.id === lastGate) return;
-        lastGate = gate.id;
-        if (!supported || !enabled || !/[a-z]/i.test(gate.word || '') || /[\u0600-\u06ff]/.test(gate.word)) return;
-        cancel();
-        try {
-          const utterance = new window.SpeechSynthesisUtterance(String(gate.word).trim());
-          utterance.lang = 'en-US'; utterance.rate = .9;
-          const voices = window.speechSynthesis.getVoices();
-          const voice = voices.find(item => /^en-US$/i.test(item.lang)) || voices.find(item => /^en\b/i.test(item.lang));
-          if (voice) utterance.voice = voice;
-          utterance.onend = utterance.onerror = () => { if (current === utterance) current = null; };
-          current = utterance; window.speechSynthesis.speak(utterance);
-        } catch { current = null; }
-      },
-    };
-  }
-  function createCoinAudio() {
-    const key = 'lootlingua.runner.sound.v1';
-    const voices = new Set();
-    let enabled = true, context = null, master = null, closed = false, lastNote = -Infinity;
-    try { enabled = localStorage.getItem(key) !== '0'; } catch {}
-    function unlock() {
-      if (!enabled || closed) return;
-      try {
-        const Audio = window.AudioContext || window.webkitAudioContext;
-        if (!context && Audio) { context = new Audio(); master = context.createGain(); master.gain.value = 1; master.connect(context.destination); }
-        if (context?.state === 'suspended') void context.resume().catch(() => {});
-      } catch { /* Audio is optional; gameplay never waits for it. */ }
-    }
-    function pauseAudio() {
-      for (const voice of voices) { try { voice.stop(); } catch {} } voices.clear();
-      if (context?.state === 'running' && typeof context.suspend === 'function') void context.suspend().catch(() => {});
-    }
-    return {
-      pause: pauseAudio,
-      get enabled() { return enabled; }, unlock,
-      toggle() {
-        enabled = !enabled;
-        try { localStorage.setItem(key, enabled ? '1' : '0'); } catch {}
-        if (master) master.gain.setTargetAtTime(enabled ? 1 : 0, context.currentTime, .008);
-        if (enabled) unlock();
-      },
-      play(kind = 'coin') {
-        if (!enabled || closed || context?.state !== 'running' || kind === 'coin' && context.currentTime - lastNote < .065) return;
-        try {
-          const now = context.currentTime; lastNote = now;
-          const gate = kind === 'gate', duration = gate ? .24 : .13;
-          for (const [pitch, delay] of gate ? [[523.25, 0], [659.25, .07], [1046.5, .14]] : [[1174.66, 0], [1760, .035]]) {
-            const note = context.createOscillator(), gain = context.createGain(), at = now + delay;
-            note.type = gate ? 'triangle' : 'sine'; note.frequency.setValueAtTime(pitch, at);
-            gain.gain.setValueAtTime(.0001, at); gain.gain.exponentialRampToValueAtTime(gate ? .022 : .035, at + .006);
-            gain.gain.exponentialRampToValueAtTime(.0001, at + duration);
-            note.connect(gain); gain.connect(master);
-            voices.add(note); note.onended = () => { voices.delete(note); note.disconnect(); gain.disconnect(); };
-            note.start(at); note.stop(at + duration + .01);
-          }
-        } catch { /* Unsupported or interrupted audio stays silent. */ }
-      },
-      destroy() { closed = true; pauseAudio(); if (context) void context.close().catch(() => {}); },
-    };
-  }
   async function launch(context) {
     if (activeRun) { activeRun.focus(); return false; }
     if (practiceBreakActive(context)) {
@@ -281,8 +206,8 @@
     if (launchPending && runnerOwnerCurrent(launchPending.owner)) return false;
     if (practiceLocked(context) || (context?.isCurrent && !context.isCurrent())) return false;
     const operation = { owner }; launchPending = operation;
-    let words;
-    try { await ensureResources(); words = await getWords(context); }
+    let words, three;
+    try { [three, , words] = await Promise.all([import('./runner3d/site-view.js'), ensureResources(), getWords(context)]); }
     catch (error) { if (runnerOwnerCurrent(owner)) window.showToast?.('تعذّر تحميل اللعبة أو كلمات البوابة. حاول مجددًا.', 'warning'); return false; }
     finally { if (launchPending === operation) launchPending = null; }
     if (!runnerOwnerCurrent(owner) || practiceLocked(context) || activeRun || (context?.isCurrent && !context.isCurrent())) return false;
@@ -294,7 +219,7 @@
     const repeated = words.filter(item => recentSet.has(promptKey(item.word)));
     repeated.sort((a, b) => recent.indexOf(promptKey(a.word)) - recent.indexOf(promptKey(b.word)));
     const orderedWords = [...words.filter(item => !recentSet.has(promptKey(item.word))), ...repeated];
-    const E = engine(), state = E.createState(orderedWords, { orderedPrompts: true });
+    let state = three.fresh({words:orderedWords, orderedPrompts:true});
     state.running = false;
     let answeredGate = false, correctGates = 0;
     const recoveryKey = 'lootlingua.runner.recovery.v1';
@@ -308,8 +233,8 @@
     game.setAttribute('role', 'dialog'); game.setAttribute('aria-modal', 'true'); game.setAttribute('aria-label', 'لووت رنر — جري البوابات'); game.tabIndex = -1;
     const header = node('header', 'llr-header'), brand = node('div', 'llr-brand');
     brand.append(node('small', '', 'LOOT RUNNER'), node('strong', '', 'جري البوابات'));
-    const audio = createCoinAudio();
-    const speech = createQuestionSpeech();
+    const audio = three.createCoinAudio();
+    const speech = three.createQuestionSpeech();
     const sound = button('', 'llr-icon-button llr-sound', () => { audio.toggle(); syncSound(); });
     function syncSound() { sound.textContent = audio.enabled ? 'المؤثرات: مفعّلة' : 'المؤثرات: متوقفة'; sound.setAttribute('aria-label', audio.enabled ? 'كتم أصوات اللعبة' : 'تشغيل أصوات اللعبة'); sound.setAttribute('aria-pressed', String(audio.enabled)); }
     syncSound();
@@ -317,7 +242,13 @@
     pause.setAttribute('aria-label','إيقاف مؤقت');
     const settingsButton = button('⚙', 'llr-icon-button llr-settings-button', () => openSettings());
     settingsButton.setAttribute('aria-label','إعدادات الجري');
-    header.append(brand, settingsButton, pause);
+    const full=button('⛶','llr-icon-button',()=>{
+      if(document.fullscreenElement===game)void document.exitFullscreen().catch(()=>{});
+      else void game.requestFullscreen?.().then(()=>ownsFullscreen=true).catch(()=>{});
+    });
+    full.hidden=!game.requestFullscreen || !document.fullscreenEnabled;
+    full.setAttribute('aria-label','ملء الشاشة');
+    header.append(brand,settingsButton,pause,full);
     const viewport = node('div', 'llr-viewport'), canvas = node('canvas', 'llr-canvas');
     canvas.setAttribute('aria-hidden', 'true'); viewport.tabIndex = 0;
     viewport.setAttribute('aria-label', 'ثلاثة مسارات. الأسهم يمين ويسار للحركة، أعلى للقفز وأسفل للانزلاق. على الهاتف اسحب في الاتجاه نفسه.');
@@ -329,15 +260,23 @@
     const status = node('p', 'llr-status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     const mapNotice = node('div', 'llr-map-notice'); mapNotice.setAttribute('role', 'status'); mapNotice.hidden = true;
     const screen = node('div', 'llr-screen');
-    viewport.append(canvas, hud, challenge, options, status, mapNotice, screen);
-    const move = lane => { E.move(state, lane); };
+    const surface = node('div','llr-scene-surface'); surface.append(canvas);
+    const magnet = node('div','llr-magnet-meter');
+    magnet.id='magnet-meter'; magnet.hidden=true;
+    magnet.setAttribute('role','progressbar'); magnet.setAttribute('aria-label','مدة المغناطيس المتبقية');
+    magnet.setAttribute('aria-valuemin','0'); magnet.setAttribute('aria-valuemax','7');
+    magnet.innerHTML='<canvas id="magnet-icon" width="80" height="80" aria-hidden="true"></canvas><svg viewBox="0 0 48 48" aria-hidden="true"><rect class="track" x="2" y="2" width="44" height="44" rx="11"/><rect id="magnet-time" x="2" y="2" width="44" height="44" rx="11" pathLength="1" stroke-dasharray="1 1"/></svg>';
+    const magnetLine=magnet.querySelector('#magnet-time');
+    viewport.append(surface, magnet, hud, challenge, options, status, mapNotice, screen);
+    function input(key){if(three.action(state,key))audio.movement(key==='left'?-1:key==='right'?1:0,key==='left'||key==='right'?'lane':key);}
+    const move = lane => { if(lane!==state.lane)input(lane<state.lane?'left':'right'); };
     const hint = node('p', 'llr-hint', 'الهاتف: اسحب في الاتجاه المطلوب · الكمبيوتر: الأسهم أو WASD · ↓ أثناء القفز للنزول السريع');
     game.append(header, viewport, hint); overlay.append(game); document.body.append(overlay);
     document.body.classList.add('runner-input-active'); window.__lootlinguaRunnerInputActive = true;
     window.dispatchEvent(new CustomEvent('lootlingua:runner-input-active'));
     window.lockBackgroundScroll?.('runner');
-    let renderer, graphics, renderTime = 0, resizeObserver, raf = 0, previous = 0, destroyed = false, settled = false, gateId = null, feedbackUntil = 0, hudKey = '', rect, lastDueCheck = 0, gesture = null;
-    let gateZ = 0, mapNoticeUntil = 0;
+    let renderer, accumulator = 0, resizeObserver, raf = 0, previous = 0, destroyed = false, settled = false, gateId = null, feedbackUntil = 0, hudKey = '', rect, lastDueCheck = 0, gesture = null;
+    let mapNoticeUntil = 0, paintPicker;
     let ownsFullscreen = false, chestNoticeUntil = 0, fullVaultNotified = false, collectingChest = false;
     const chestNotice = node('p','llr-pickup-notice'); chestNotice.setAttribute('role','status'); chestNotice.hidden = true; viewport.append(chestNotice);
     const updateChestAvailability = () => { state.chestsEnabled = !collectingChest && window.LootLinguaTreasure?.runnerAvailability?.().available === true; };
@@ -351,7 +290,7 @@
     const fullscreenChanged = () => { if (ownsFullscreen && !document.fullscreenElement) { ownsFullscreen=false; if(state.running&&!state.paused)setPaused(true); } };
     document.addEventListener('fullscreenchange',fullscreenChanged);
     window.addEventListener('lootlingua:treasure-changed',updateChestAvailability);
-    let settingsOpen = false, resumeAfterSettings = false, demoRenderer = null, demoRaf = 0, demoState = null, demoPrevious = 0, demoIndex = 0;
+    let settingsOpen = false, resumeAfterSettings = false, demoRaf = 0, demoState = null, demoPrevious = 0, demoIndex = 0;
     let demoPlaying = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const settings = node('section', 'llr-settings'); settings.hidden = true; settings.tabIndex = -1;
     settings.setAttribute('role', 'dialog'); settings.setAttribute('aria-modal', 'true'); settings.setAttribute('aria-label', 'إعدادات الجري');
@@ -368,44 +307,34 @@
         ? 'بعد الاصطدام تخسر قلبًا وتتوقف الحركة للحظة، ثم تختار المساعدة حركة تجاوز واحدة آمنة ويعود التحكم إليك. إذا لم تجد مسارًا آمنًا تمر الشخصية مع الوميض.'
         : 'المساعدة متوقفة: بعد الاصطدام تخسر قلبًا وتتوقف الحركة للحظة، ثم تمر الشخصية عبر العائق وهي تومض. لا تغيّر المسار ولا تقفز ولا تنزلق تلقائيًا؛ تبقى الحركة مسؤوليتك.';
       demoIndex = 0;
-      if (demoRenderer) resetDemo();
+      if (settingsOpen) resetDemo();
     }
     const modeDescription = node('p', 'llr-recovery-description');
     const demo = node('div', 'llr-recovery-demo');
-    const demoTitle = node('strong'), demoCanvas = node('canvas'); demoCanvas.setAttribute('aria-hidden', 'true');
+    const demoTitle = node('strong'), demoStage = node('div','llr-demo-stage');
     const demoDescription = node('p'), demoControls = node('div', 'llr-settings-actions');
-    const demoScenarios = [
-      { title: 'صندوقان: اختيار ممر قابل للتجاوز', description: 'تتوقف الشخصية بعد الضربة، ثم تنتقل إلى الحاجز القابل للقفز، بعيدًا عن الصندوق الآخر.', types: ['wall', 'wall', 'low'] },
-      { title: 'لوح يفرض الانزلاق', description: 'بعد الضربة تنزلق الشخصية تحت اللوح. لا تختار القفز إلى جسمه.', types: ['wall', 'duckwall', 'wall'] },
-      { title: 'حاجز قصير: قفزة واحدة', description: 'تظهر الضربة أولًا، ثم قفزة لتجاوز الحاجز. بعدها يعود التحكم إليك.', types: ['wall', 'low', 'wall'] },
-      { title: 'عارضة: اختيار الانزلاق', description: 'العارضة تسمح بالقفز أو الانزلاق؛ هنا تختار المساعدة الانزلاق الآمن.', types: ['wall', 'overhead', 'wall'] },
-    ];
     function resetDemo() {
-      demoState = E.createState([], { random: () => .5, autoRecovery: state.autoRecovery });
-      demoState._nextRowAt = demoState._nextGateAt = Infinity;
-      const scenario = demoScenarios[demoIndex];
-      demoTitle.textContent = state.autoRecovery ? scenario.title : `دون مساعدة · ${['الصندوق', 'لوح الانزلاق', 'الحاجز القصير', 'العارضة'][demoIndex]}`;
-      demoDescription.textContent = state.autoRecovery ? scenario.description : 'لاحظ الضربة والتوقّف، ثم الوميض والمرور عبر العائق في المسار نفسه، دون أي حركة تجاوز تلقائية.';
-      scenario.types.forEach((type, lane) => {
-        const item = demoState._pool.pop(); Object.assign(item, { id: lane + 1, kind: 'obstacle', obstacleType: type, lane, z: 17, length: 0, active: true, bornAt: -1000, resolved: false }); demoState.entities.push(item);
-      });
-      demoRenderer?.draw(demoState);
+      demoState=three.exampleRound(demoIndex,state.autoRecovery,state.running||state.over?state.mapId:maps[mapIndex].id);
+      demoTitle.textContent=(state.autoRecovery?'':'دون مساعدة · ')+three.recoveryExamples[demoIndex].title;
+      demoDescription.textContent=state.autoRecovery?'شاهد حركة التجاوز بعد الاصطدام.':'تتابع الشخصية الجري في مسارها بعد الاصطدام.';
+      demoPrevious=0; renderer.present(demoStage,demoState,roster[characterIndex]);
     }
     function demoFrame(now) {
-      demoRaf = 0;
-      if (destroyed || !settingsOpen || demo.hidden || document.hidden || !demoPlaying) return;
-      if (!demoPrevious) demoPrevious = now;
-      if (now - demoPrevious >= 32) {
-        E.update(demoState, Math.min(50, now - demoPrevious)); demoPrevious = now;
-        demoRenderer.draw(demoState);
-        if (demoState.elapsed > 3600) { demoIndex = (demoIndex + 1) % demoScenarios.length; resetDemo(); }
-      }
-      demoRaf = requestAnimationFrame(demoFrame);
+      if(destroyed || !settingsOpen || document.hidden || !demoPlaying)return;
+      const dt=demoPrevious?Math.min(.1,(now-demoPrevious)/1000):0;
+      const ticks=Math.floor(dt/three.STEP);
+      if(ticks){
+        for(let i=0;i<ticks;i++)three.step(demoState,three.STEP);
+        demoPrevious+=ticks*three.STEP*1000;
+        renderer.draw(demoState,ticks*three.STEP);
+      }else if(!demoPrevious)demoPrevious=now;
+      if(demoState.elapsed>3500){demoIndex=(demoIndex+1)%three.recoveryExamples.length;resetDemo();}
+      demoRaf=requestAnimationFrame(demoFrame);
     }
     function resumeDemo() { cancelAnimationFrame(demoRaf); demoPrevious = 0; if (settingsOpen && !demo.hidden && !document.hidden && demoPlaying) demoRaf = requestAnimationFrame(demoFrame); }
     const demoPlay = button(demoPlaying ? 'إيقاف العرض' : 'تشغيل العرض', 'llr-icon-button', () => { demoPlaying = !demoPlaying; demoPlay.textContent = demoPlaying ? 'إيقاف العرض' : 'تشغيل العرض'; resumeDemo(); });
     demoControls.append(demoPlay);
-    demo.append(node('small', '', 'عرض توضيحي — لا يغيّر تقدمك'), demoTitle, demoCanvas, demoDescription, demoControls);
+    demo.append(node('small', '', 'عرض توضيحي — لا يغيّر تقدمك'), demoTitle, demoStage, demoDescription, demoControls);
     const hintsToggle = button('', 'llr-secondary llr-hints-toggle', () => {
       showObstacleHints = !showObstacleHints;
       try { localStorage.setItem(hintsKey, showObstacleHints ? 'on' : 'off'); } catch {}
@@ -438,23 +367,21 @@
       resumeAfterSettings = state.running && !state.paused && !state.over;
       if (resumeAfterSettings) setPaused(true);
       settingsOpen = true; settings.hidden = false; gesture = null;
-      if (!demoRenderer) {
-        demoRenderer = window.LootLinguaRunnerRenderer.createRenderer(demoCanvas, { width: Math.max(240, Math.min(520, settings.clientWidth - 40)), height: 240, dprCap: 1 });
-        resetDemo();
-      }
+      resetDemo();
       for (const el of [header, viewport, hint]) el.inert = true;
       setFocusSurface(settings, closeSettings); closeSettingsButton.focus({ preventScroll: true }); resumeDemo();
     }
     function closeSettings() {
       if (!settingsOpen) return;
       settingsOpen = false; settings.hidden = true; cancelAnimationFrame(demoRaf);
+      if(paintPicker)paintPicker();else renderer.present(viewport,state,roster[characterIndex]);
       for (const el of [header, viewport, hint]) el.inert = false;
       setFocusSurface(game, () => state.running && !state.over ? setPaused(!state.paused) : cleanup());
       if (resumeAfterSettings && !document.hidden) setPaused(false);
       else settingsButton.focus({ preventScroll: true });
     }
     const startingBest = RunnerBestDistance.value();
-    const resize = () => { rect = viewport.getBoundingClientRect(); renderer?.resize(rect.width, rect.height); if (renderer) renderer.draw(state); };
+    const resize = () => { rect = viewport.getBoundingClientRect(); renderer?.resize(); };
     const catalog = window.LootLinguaRunnerMaps;
     const maps = [...catalog.maps].sort((a, b) => shop.runnerPrice(`map:${a.id}`) - shop.runnerPrice(`map:${b.id}`));
     const mapIds = maps.map(map => map.id);
@@ -470,7 +397,7 @@
     try { characterIndex = roster.indexOf(characters.get(localStorage.getItem(characterKey))); } catch {}
     function runPicker(free) {
       const panel = node('div', 'llr-map-picker');
-      let choosingCharacter = false, pickerReady = false, previewTransition, captionTransition, unlockTransition;
+      let choosingCharacter = false, pickerReady = false, angle=0, sample, unlockTransition;
       let purchasePending = null, messageItem = '', purchaseMessage = '';
       const waitingForSync = new Set();
       const statusText = {
@@ -487,16 +414,21 @@
       toggle.append(checkbox, node('span', '', 'التنقّل بين الخرائط'));
       checkbox.addEventListener('change', () => { rotateMaps = checkbox.checked; });
       const carousel = node('div', 'llr-map-carousel'); carousel.dir = 'ltr';
-      const card = node('figure', 'llr-map-card'), preview = node('canvas', 'llr-map-preview'); preview.setAttribute('aria-hidden', 'true');
-      const stage = node('div', 'llr-picker-stage');
-      const outgoing = node('canvas', 'llr-map-preview llr-preview-outgoing');
-      outgoing.setAttribute('aria-hidden', 'true'); outgoing.hidden = true;
+      const card=node('figure','llr-map-card');
+      const stage=node('div','llr-picker-stage');
+      const expand=button('تكبير المعاينة','llr-preview-expand',()=>{
+        const large=panel.classList.toggle('llr-expanded');
+        expand.textContent=large?'تصغير المعاينة':'تكبير المعاينة';
+        expand.setAttribute('aria-pressed',String(large));
+      });
+      expand.setAttribute('aria-pressed','false');
+      const rotate=button('تدوير ↻','llr-preview-rotate',()=>{angle+=Math.PI/4;paintPreview();});
       const lock = node('div', 'llr-shop-lock');
       const lockIcon = node('span', 'llr-shop-lock-icon');
       lockIcon.append(node('span', 'llr-shop-shackle'));
       lock.append(lockIcon);
       lock.setAttribute('aria-hidden', 'true'); lock.hidden = true;
-      stage.append(preview, outgoing, lock, toggle);
+      stage.append(lock, toggle, expand, rotate);
       const caption = node('figcaption'), title = node('strong'), count = node('small'), description = node('span');
       caption.dir = 'rtl'; caption.setAttribute('aria-live', 'polite'); caption.append(title, count, description); card.append(stage, caption);
       const select = step => {
@@ -513,15 +445,6 @@
       message.setAttribute('role', 'status');
       shopRow.append(balance, purchase, message);
       panel.append(tabs, carousel, shopRow, node('p', 'llr-map-tip', free ? 'جري حر · لا توجد معانٍ كافية لبوابات الأسئلة.' : 'اعبر بوابة المعنى الصحيح أثناء الجري.'));
-      const sample = E.createState([], { random: () => .5 }); sample.running = false;
-      sample.distance = 145;
-      sample.entities = [
-        { id: 1, kind: 'obstacle', obstacleType: 'train', lane: 2, z: 19, length: 20 },
-        { id: 2, kind: 'obstacle', obstacleType: 'wall', lane: 0, z: 14 },
-        { id: 3, kind: 'obstacle', obstacleType: 'overhead', lane: 1, z: 29 },
-        { id: 4, kind: 'coin', lane: 1, z: 9 }, { id: 5, kind: 'coin', lane: 1, z: 13 },
-      ];
-      const still = window.LootLinguaRunnerRenderer.createRenderer(preview, { dprCap: 1 });
       const motionAllowed = () => !reduceMotion.matches && !document.body.classList.contains('perf-turbo');
       const selectedItem = () => choosingCharacter ? `character:${roster[characterIndex].id}` : `map:${maps[mapIndex].id}`;
       const ownedMapIds = (profile = walletProfile()) => mapIds.filter(id => shop.runnerOwns(profile, `map:${id}`));
@@ -592,17 +515,7 @@
       }
       function switchPicker(character) {
         if (pickerReady && character === choosingCharacter) return;
-        previewTransition?.cancel(); captionTransition?.cancel();
-        outgoing.hidden = true;
-        if (pickerReady && motionAllowed() && outgoing.animate) {
-          outgoing.width = preview.width; outgoing.height = preview.height;
-          outgoing.toggleAttribute('data-portrait', choosingCharacter);
-          outgoing.getContext('2d').drawImage(preview, 0, 0);
-          outgoing.hidden = false;
-          previewTransition = outgoing.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 210, easing: 'ease-out' });
-          previewTransition.onfinish = () => { outgoing.hidden = true; };
-          captionTransition = caption.animate([{ opacity: .45, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 190, easing: 'ease-out' });
-        }
+        angle=0; rotate.hidden=!character;
         choosingCharacter = character;
         pickerReady = true;
         tabs.toggleAttribute('data-character', character);
@@ -611,8 +524,6 @@
         toggle.hidden = character;
         prev.setAttribute('aria-label', character ? 'الشخصية السابقة' : 'الخريطة السابقة');
         next.setAttribute('aria-label', character ? 'الشخصية التالية' : 'الخريطة التالية');
-        still.resize(character ? 320 : 512, 240);
-        preview.toggleAttribute('data-portrait', character);
         paint();
       }
       function paint() {
@@ -623,20 +534,26 @@
         const index = choosingCharacter ? characterIndex : mapIndex;
         const total = choosingCharacter ? roster.length : maps.length;
         title.textContent = item.name; count.textContent = `${index + 1} / ${total}`; description.textContent = item.description;
-        if (choosingCharacter) still.portrait(character);
-        else {
-          sample.mapId = item.id; sample.characterId = character.id;
-          still.draw(sample);
-        }
+        angle=0;
+        sample=three.fresh({words:[],random:()=>.42,mapId:maps[mapIndex].id});
+        paintPreview();
         paintShop();
       }
-      let touchX = null;
+      function paintPreview(){
+        if(!settingsOpen)renderer.present(stage,sample,roster[characterIndex],choosingCharacter?angle:null);
+      }
+      paintPicker=paintPreview;
+      let touchX = null, startAngle=0;
       card.addEventListener('pointerdown', event => {
-        if (event.target.closest('.llr-map-toggle')) return;
-        touchX = event.clientX; card.setPointerCapture?.(event.pointerId);
+        if (event.target.closest('button,.llr-map-toggle')) return;
+        startAngle=angle; touchX = event.clientX; card.setPointerCapture?.(event.pointerId);
+      });
+      card.addEventListener('pointermove',event=>{
+        if(touchX===null || !choosingCharacter)return;
+        angle=startAngle+(event.clientX-touchX)*.016;paintPreview();
       });
       card.addEventListener('pointerup', event => {
-        if (touchX !== null && Math.abs(event.clientX - touchX) > 30) select(event.clientX < touchX ? 1 : -1);
+        if (!choosingCharacter && touchX !== null && Math.abs(event.clientX - touchX) > 30) select(event.clientX < touchX ? 1 : -1);
         touchX = null;
       });
       card.addEventListener('pointercancel', () => { touchX = null; });
@@ -646,10 +563,7 @@
       });
       switchPicker(false);
       return { panel, refresh: paintShop, ownedMapIds, release: () => {
-        previewTransition?.cancel(); captionTransition?.cancel(); outgoing.hidden = true;
-        unlockTransition?.cancel();
-        outgoing.width = outgoing.height = 1;
-        still.destroy();
+        unlockTransition?.cancel(); paintPicker=null;
       } };
     }
     let releasePicker;
@@ -661,8 +575,8 @@
     function cleanup() {
       if (destroyed) return; saveRun(); destroyed = true; cancelAnimationFrame(raf);
       releasePicker?.(); releasePicker = null;
-      cancelAnimationFrame(demoRaf); demoRenderer?.destroy();
-      resizeObserver?.disconnect(); graphics?.destroy(); renderer?.destroy(); audio.destroy(); speech.cancel();
+      cancelAnimationFrame(demoRaf);
+      resizeObserver?.disconnect(); renderer?.destroy(); audio.destroy(); speech.cancel();
       window.removeEventListener('resize', resize); window.removeEventListener('keydown', keyboard, true);
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('lootlingua:auth-state', authChanged);
@@ -702,7 +616,7 @@
         cancelAnimationFrame(raf); showScreen('استراحة قصيرة', 'خذ وقتك. الطريق ينتظرك.', 'متابعة الجري', () => setPaused(false));
         screen.append(node('p','llr-pause-help',hint.textContent),button('الإعدادات','llr-secondary',openSettings),button('إنهاء الجولة والعودة','llr-exit-button',cleanup));
       }
-      else { graphics?.reset(); audio.unlock(); screen.hidden = true; previous = performance.now(); raf = requestAnimationFrame(frame); viewport.focus({ preventScroll: true }); }
+      else { accumulator=0; audio.unlock(); screen.hidden = true; previous = performance.now(); raf = requestAnimationFrame(frame); viewport.focus({ preventScroll: true }); }
     }
     function finish(reason) {
       speech.cancel();
@@ -732,12 +646,17 @@
     function syncHUD() {
       const key = `${state.hearts}:${state.coins}:${Math.floor(state.distance)}`;
       if (key !== hudKey) { hudKey = key; health.textContent = `♥ ${state.hearts} فرص`; coins.textContent = `${state.coins} عملة`; distance.textContent = `${Math.floor(state.distance)} م`; }
+      const remaining=Math.max(0,state.magnetUntil-state.elapsed);
+      magnet.hidden=!state.running || state.paused || !remaining;
+      if(!magnet.hidden){
+        magnetLine.style.strokeDashoffset=String(1-Math.min(1,remaining/6500));
+        magnet.setAttribute('aria-valuenow',String(Math.ceil(remaining/1000)));
+        magnet.classList.toggle('expiring',remaining<1450);
+      }
       const gate = state.gate;
-      if (gate && !gate.resolved) {
-        challenge.hidden = options.hidden = false; gateZ = gate.z;
+      if (gate?.announced && !gate.resolved) {
+        challenge.hidden = options.hidden = false;
         if (gate.id !== gateId) { gateId = gate.id; wordLabel.textContent = gate.word; labels.forEach((label, lane) => { label.textContent = gate.options[lane]; }); if (state.running && !state.paused) speech.read(gate); }
-        const near = renderer.project(1, gateZ);
-        options.style.top = `${Math.max(rect.height * .31, Math.min(rect.height * .64, near.labelY || near.y - 60))}px`;
         labels.forEach((label, lane) => label.classList.toggle('is-selected', lane === state.lane));
       } else { challenge.hidden = options.hidden = true; gateId = null; speech.cancel(); }
       if (state.feedback && state.feedback.until !== feedbackUntil) {
@@ -746,7 +665,7 @@
         status.dataset.tone = state.feedback.correct ? 'correct' : 'wrong';
       } else if (!state.feedback) {
         const nearby = state.entities.find(item => item.kind === 'obstacle' && item.lane === state.lane && item.z > 0 && item.z / state.speed < (item.obstacleType === 'low' ? .48 : ['overhead', 'duckwall'].includes(item.obstacleType) ? .4 : 1.1));
-        const text = showObstacleHints && nearby ? ({ low: '↑ اقفز فوق الحاجز', overhead: '↓ انزلق تحت العارضة', duckwall: '↓ انزلق تحت اللوح — القفز لا يتجاوزه', wall: '← غيّر المسار →', train: 'منحدر أمامك — اصعد إلى سطح العربة' }[nearby.obstacleType] || '') : '';
+        const text = showObstacleHints && nearby ? nearby.signature ? three.worlds[nearby.signature].hint : nearby.variant==='closed'?'← غيّر المسار →':({ low: '↑ اقفز فوق الحاجز', overhead: '↓ انزلق تحت العارضة', duckwall: '↓ انزلق تحت اللوح — القفز لا يتجاوزه', wall: '← غيّر المسار →', train: 'منحدر أمامك — اصعد إلى سطح العربة' }[nearby.obstacleType] || '') : '';
         if (status.textContent !== text) status.textContent = text;
         status.dataset.tone = 'hint';
       }
@@ -755,11 +674,20 @@
       if (destroyed) return;
       if (!runnerOwnerCurrent(owner)) { cleanup(); return; }
       if (now - lastDueCheck > 1000) { lastDueCheck = now; if (practiceLocked(context)) { finish('حان وقت الاختبار الموثوق'); return; } }
-      const delta = Math.min(50, Math.max(0, now - previous)); previous = now;
-      E.update(state, delta);
+      const delta = Math.min(.2, Math.max(0, now - previous)/1000); previous = now;
+      accumulator+=delta;
+      while(accumulator>=three.STEP && !state.over){
+        three.step(state,three.STEP); handleEvents(); accumulator-=three.STEP;
+      }
+      renderer.draw(state,delta,Math.min(1,accumulator/three.STEP));renderer.budget(delta);syncHUD();
+      if (state.over) finish('رحلة جميلة! حاول تحطيم رقمك');
+      else if (!state.paused && state.running) raf = requestAnimationFrame(frame);
+    }
+    function handleEvents(){
       if (chestNoticeUntil && state.elapsed >= chestNoticeUntil) { chestNotice.hidden = true; chestNoticeUntil = 0; }
       if (mapNoticeUntil && state.elapsed >= mapNoticeUntil) { mapNotice.hidden = true; mapNoticeUntil = 0; }
       for (const event of state.events) {
+        if(event.type==='vehicle-warning')audio.horn(event.side,event.coach);
         if (event.type === 'chest') {
           collectingChest = true; updateChestAvailability();
           void window.LootLinguaTreasure?.collectRunner?.(runId,event).then(result=>{
@@ -786,12 +714,6 @@
       }
       if (state.events.some(event => event.type === 'gate' && event.correct)) audio.play('gate');
       else if (state.events.some(event => event.type === 'coin')) audio.play();
-      graphics?.sample(now, renderTime);
-      const renderStart = performance.now();
-      renderer.draw(state); syncHUD();
-      renderTime = performance.now() - renderStart;
-      if (state.over) finish('رحلة جميلة! حاول تحطيم رقمك');
-      else if (!state.paused && state.running) raf = requestAnimationFrame(frame);
     }
     function keyboard(event) {
       if (event.key === 'Tab') return;
@@ -800,7 +722,7 @@
       if (event.target?.closest?.('.llr-map-picker')) return;
       if (event.target?.closest?.('button') && ['Enter', ' '].includes(event.key)) return;
       const key = event.key.toLowerCase();
-      const actions = { arrowleft: () => move(state.lane - 1), a: () => move(state.lane - 1), arrowright: () => move(state.lane + 1), d: () => move(state.lane + 1), arrowup: () => E.jump(state), w: () => E.jump(state), ' ': () => E.jump(state), arrowdown: () => E.slide(state), s: () => E.slide(state), p: () => setPaused(!state.paused) };
+      const actions = { arrowleft: () => move(state.lane - 1), a: () => move(state.lane - 1), arrowright: () => move(state.lane + 1), d: () => move(state.lane + 1), arrowup: () => input('jump'), w: () => input('jump'), ' ': () => input('jump'), arrowdown: () => input('down'), s: () => input('down'), p: () => setPaused(!state.paused) };
       if (actions[key]) { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) actions[key](); }
     }
     const visibility = () => { if (document.hidden) setPaused(true); resumeDemo(); };
@@ -813,32 +735,30 @@
     viewport.addEventListener('pointermove', event => {
       if (!gesture || gesture.id !== event.pointerId || gesture.acted) return;
       const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < Math.max(18, Math.min(30, rect.width * .06))) return;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < Math.max(9,Math.min(19,Math.min(rect.width,rect.height)*.033))) return;
       gesture.acted = true;
       if (Math.abs(dx) > Math.abs(dy)) move(gesture.lane + Math.sign(dx));
-      else if (dy < 0) E.jump(state); else E.slide(state);
+      else if (dy < 0) input('jump'); else input('down');
       event.preventDefault();
     });
     viewport.addEventListener('pointerup', event => {
       if (gesture?.id !== event.pointerId) return;
       if (!gesture.acted) {
         const x = event.clientX - rect.left;
-        let lane = 0;
-        for (let i = 1; i < 3; i++) if (Math.abs(renderer.project(i, 0).x - x) < Math.abs(renderer.project(lane, 0).x - x)) lane = i;
+        const lane=Math.min(2,Math.max(0,Math.floor(x/rect.width*3)));
         move(lane);
       }
       gesture = null;
     });
     viewport.addEventListener('pointercancel', () => { gesture = null; });
     try {
-      renderer = window.LootLinguaRunnerRenderer.createRenderer(canvas, { width: viewport.clientWidth, height: viewport.clientHeight });
-      graphics = graphicsModule.createQualityGovernor(value => renderer.setQuality(value), graphicsModule.graphicsPreset);
+      renderer=three.siteView(canvas,roster[characterIndex],graphicsModule.graphicsPreset());
       resize(); resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null; resizeObserver?.observe(viewport);
       window.addEventListener('resize', resize); window.addEventListener('keydown', keyboard, true); document.addEventListener('visibilitychange', visibility);
       window.addEventListener('lootlingua:auth-state', authChanged);
-      activeRun = { state, focus: () => game.focus(), close: cleanup };
+      activeRun = { get state(){return state;}, focus: () => game.focus(), close: cleanup };
       window.LootLinguaModalFocus?.open(overlay, { dialog: game, onEscape: () => state.running && !state.over ? setPaused(!state.paused) : cleanup() });
-      syncHUD(); renderer.draw(state);
+      syncHUD();
       const free = new Set(words.map(w => w.meaning)).size < 3;
       showScreen('جهّز جولتك', '', 'انطلق', () => {
         if (state.running || destroyed) return;
@@ -846,8 +766,8 @@
         const characterId = roster[characterIndex].id;
         const wallet = walletProfile(), ownedMaps = picker.ownedMapIds(wallet);
         if (!ownedMaps.includes(mapId) || !shop.runnerOwns(wallet, `character:${characterId}`)) return;
-        E.configureMaps(state, mapId, rotateMaps && ownedMaps.length > 1 ? ownedMaps : []);
-        E.configureChests(state,window.LootLinguaTreasure?.runnerAvailability?.().available===true,Math.floor(Math.random()*4294967296));
+        state=three.fresh({words:orderedWords,orderedPrompts:true,mapId,rotateMaps,ownedMaps,autoRecovery:state.autoRecovery});
+        updateChestAvailability();
         immersive();
         state.characterId = characterId;
         try {
@@ -857,7 +777,7 @@
         releasePicker?.(); releasePicker = null;
         activeRun.refreshShop = null;
         screen.classList.remove('llr-map-screen');
-        renderer.draw(state);
+        renderer.present(viewport,state,roster[characterIndex]);
         audio.unlock(); screen.hidden = true; state.running = true; state.paused = false; previous = performance.now(); viewport.focus({ preventScroll: true }); raf = requestAnimationFrame(frame);
       });
       screen.classList.add('llr-map-screen');
@@ -866,7 +786,8 @@
       if (!shop.runnerOwns(wallet, `character:${roster[characterIndex].id}`)) characterIndex = 0;
       const picker = runPicker(free); releasePicker = picker.release;
       activeRun.refreshShop = picker.refresh;
-      screen.querySelector('p').replaceWith(picker.panel);
+      screen.append(button('العودة','llr-secondary',cleanup));
+      screen.querySelector('p').replaceWith(picker.panel); paintPicker();
       return true;
     } catch (error) { cleanup(); window.showToast?.('تعذّر تشغيل الرسومات. حاول مجددًا.', 'warning'); return false; }
   }
@@ -916,7 +837,12 @@
   window.LootLinguaGateRunner = {
     render, launch, mountPreview, acceptProfile, refreshProgressUI, guestShopProfile, reviewIsDue, normalizeWords, RunnerCoinWallet, RunnerBestDistance, MAX_HEARTS,
     createState: (...args) => engine().createState(...args), step: (...args) => engine().update(...args), chooseLane: (...args) => engine().move(...args),
-    getDiagnostics: () => activeRun ? { lane: activeRun.state.lane, action: activeRun.state.action, paused: activeRun.state.paused, entities: activeRun.state.entities.filter(e => e.active !== false).length, distance: activeRun.state.distance, mapId: activeRun.state.mapId } : null,
+    getDiagnostics: () => {
+      if(!activeRun)return null;
+      const {lane,roll,grounded,diving,paused,entities,distance,mapId}=activeRun.state;
+      const action=grounded?(roll?'slide':'run'):(diving?'fall':'jump');
+      return {lane,action,paused,entities:entities.length,distance,mapId};
+    },
   };
   window.addEventListener?.('lootlingua:trusted-quiz-completed', () => { practiceBreak = { rounds: 0, until: 0 }; });
   window.addEventListener?.('storage', event => {

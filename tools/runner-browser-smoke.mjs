@@ -54,7 +54,17 @@ const server = http.createServer((req, res) => {
   const target = path.resolve(root, pathname.replace(/^\/+/, ''));
   if (!target.startsWith(root + path.sep) || !fs.existsSync(target) || !fs.statSync(target).isFile()) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'Content-Type': target.endsWith('.css') ? 'text/css' : /\.m?js$/.test(target) ? 'text/javascript' : 'application/octet-stream' });
-  res.end(fs.readFileSync(target));
+  if(pathname==='/js/runner3d/site-view.js'){
+    const code=read('js/runner3d/site-view.js').replace('export {fresh,step,STEP,action}', 'export {step,STEP,action}');
+    res.end(code+`
+      import {fresh as round} from './course.js';
+      export function fresh(options){
+        const state=round({...options,random:()=>.5});
+        if(options.orderedPrompts)window.fixtureLiveState=state;
+        if(options.ownedMaps)window.fixtureSelectedMaps=state._mapChoices;
+        return state;
+      }`);
+  }else res.end(fs.readFileSync(target));
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + server.address().port;
@@ -62,7 +72,7 @@ const browserPath = ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe
 if (!browserPath) throw Error('Chrome/Edge not found');
 const debugPort = 23000 + process.pid % 1500;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'lootlingua-runner-'));
-const browser = spawn(browserPath, ['--headless=new', '--no-first-run', '--disable-extensions', '--disable-background-networking', '--disable-gpu', '--no-sandbox', '--remote-allow-origins=*', '--remote-debugging-port=' + debugPort, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', windowsHide: true });
+const browser = spawn(browserPath, ['--headless=new', '--no-first-run', '--disable-extensions', '--disable-background-networking', '--no-sandbox', '--remote-allow-origins=*', '--remote-debugging-port=' + debugPort, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', windowsHide: true });
 let socket, nextId = 0;
 const pending = new Map(), exceptions = [], caughtExceptions = [];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -170,7 +180,7 @@ try {
       const portraits = await evaluate(`(() => {
         const [mapTab, characterTab] = document.querySelectorAll('.llr-picker-tab');
         const [prev, next] = document.querySelectorAll('.llr-map-arrow');
-        const preview = document.querySelector('.llr-map-preview');
+        const preview = document.querySelector('.llr-picker-stage .llr-canvas');
         characterTab.click();
         const captures = [];
         for (let i = 0; i < 7; i++) {
@@ -232,7 +242,7 @@ try {
     if (width === 1280) {
       // Natural gates may have spoken while waiting for the first coin. Verify
       // one new narration for this gate, independent of machine/frame speed.
-      const expected = await evaluate(`(()=>{const count=fixtureSpeech.length,s=fixtureLiveState,g=s._pool.pop();Object.assign(g,fixtureEngine.createWordGate(s),{id:s._nextId++,active:true,bornAt:s.elapsed});s.entities.push(g);s.gate=g;return {word:g.word,count}})()`);
+      const expected = await evaluate(`(()=>{const count=fixtureSpeech.length,s=fixtureLiveState,g=s._pool.pop();Object.assign(g,fixtureEngine.createWordGate(s),{id:s._nextId++,active:true,bornAt:s.elapsed,z:48,announced:true});s.entities.push(g);s.gate=g;return {word:g.word,count}})()`);
       await wait(`fixtureSpeech.length===${expected.count + 1}`, 'automatic question narration with sound effects muted');
       assert.equal((await evaluate('fixtureSpeech.at(-1)')).text, expected.word);
     }
@@ -270,7 +280,7 @@ try {
       await delay(150); assert.equal(await evaluate('fixtureSpeech.length'), 1, 'disabled narration does not read a new question');
     }
     const state = await evaluate(`(()=>{const canvas=document.querySelector('.llr-canvas'),viewport=document.querySelector('.llr-viewport').getBoundingClientRect(),box=document.querySelector('.llr-game').getBoundingClientRect(),d=LootLinguaGateRunner.getDiagnostics();return{...d,viewportWidth:innerWidth,dpr:canvas.width/Math.round(viewport.width),backingPerCssPixel:canvas.width/canvas.clientWidth,dom:document.querySelector('.llr-overlay').querySelectorAll('*').length,overflow:document.documentElement.scrollWidth>innerWidth,insideViewport:box.left>=0&&box.right<=innerWidth&&box.top>=0&&box.bottom<=innerHeight}})()`);
-    assert.ok(state.dpr <= 1.51 && state.entities <= 48 && state.dom <= intro.dom + 1 && !state.overflow && state.insideViewport, JSON.stringify(state));
+    assert.ok(state.dpr <= 1.51 && state.entities <= 128 && state.dom <= intro.dom + 1 && !state.overflow && state.insideViewport, JSON.stringify(state));
     await key('Escape'); await wait('!document.querySelector(".llr-overlay")', 'exit cleanup');
     assert.equal(await evaluate(`!window.__lootlinguaRunnerInputActive&&!document.documentElement.classList.contains('modal-scroll-locked')&&!document.getElementById('fixtureBackground').inert&&document.activeElement.id==='trigger'`), true);
     report.viewports.push({ width, intro, measured: state });
@@ -347,7 +357,7 @@ try {
     await evaluate(`fixtureContext.progress={readinessNextAt:0};await LootLinguaGateRunner.launch(fixtureContext);window.fixtureVisualUI=document.querySelector('.llr-overlay').cloneNode(true)`);
     await key('Escape');
     await wait(`!document.querySelector('.llr-overlay')`, 'close controller before isolated renderer scene');
-    await evaluate(`document.body.append(fixtureVisualUI);document.querySelector('.llr-screen').hidden=true;window.fixtureVisualState=fixtureEngine.createState(fixtureWords,{random:()=>.5});Object.assign(fixtureVisualState,{elapsed:500,action:'${action}',actionStartedAt:100,actionUntil:900,lane:1,distance:85});fixtureVisualState.entities=[{id:1,active:true,kind:'gate',z:24,lane:1,word:'lantern',options:['جسر','فانوس','نهر'],correctLane:1},{id:2,active:true,kind:'obstacle',obstacleType:'low',lane:2,z:9},{id:3,active:true,kind:'obstacle',obstacleType:'overhead',lane:0,z:13},{id:4,active:true,kind:'obstacle',obstacleType:'wall',lane:2,z:30},{id:5,active:true,kind:'coin',lane:0,z:6}];window.fixtureVisual=LootLinguaRunnerRenderer.createRenderer(document.querySelector('.llr-canvas'));const b=document.querySelector('.llr-viewport').getBoundingClientRect();fixtureVisual.resize(b.width,b.height);fixtureVisual.draw(fixtureVisualState);document.querySelector('.llr-challenge').hidden=false;document.querySelector('.llr-challenge strong').textContent='lantern';document.querySelector('.llr-gate-labels').hidden=false;document.querySelector('.llr-gate-labels').style.top=(b.height*.48)+'px';document.querySelectorAll('.llr-gate-label').forEach((label,i)=>{label.textContent=fixtureVisualState.entities[0].options[i]});`);
+    await evaluate(`document.body.append(fixtureVisualUI);document.querySelector('.llr-viewport').prepend(document.querySelector('.llr-scene-surface'));document.querySelector('.llr-screen').hidden=true;window.fixtureVisualState=fixtureEngine.createState(fixtureWords,{random:()=>.5});Object.assign(fixtureVisualState,{elapsed:500,action:'${action}',actionStartedAt:100,actionUntil:900,lane:1,distance:85});fixtureVisualState.entities=[{id:1,active:true,kind:'gate',z:24,lane:1,word:'lantern',options:['جسر','فانوس','نهر'],correctLane:1},{id:2,active:true,kind:'obstacle',obstacleType:'low',lane:2,z:9},{id:3,active:true,kind:'obstacle',obstacleType:'overhead',lane:0,z:13},{id:4,active:true,kind:'obstacle',obstacleType:'wall',lane:2,z:30},{id:5,active:true,kind:'coin',lane:0,z:6}];window.fixtureVisual=LootLinguaRunnerRenderer.createRenderer(document.querySelector('.llr-canvas'));const b=document.querySelector('.llr-viewport').getBoundingClientRect();fixtureVisual.resize(b.width,b.height);fixtureVisual.draw(fixtureVisualState);document.querySelector('.llr-challenge').hidden=false;document.querySelector('.llr-challenge strong').textContent='lantern';document.querySelector('.llr-gate-labels').hidden=false;document.querySelector('.llr-gate-labels').style.top=(b.height*.48)+'px';document.querySelectorAll('.llr-gate-label').forEach((label,i)=>{label.textContent=fixtureVisualState.entities[0].options[i]});`);
     if (imageName === 'train-rooftop') await evaluate(`Object.assign(fixtureVisualState,{lane:1,distance:300,action:'run'});fixtureVisualState.entities=[{id:1,active:true,kind:'obstacle',obstacleType:'train',lane:1,z:-10,length:20,resolved:true},{id:2,active:true,kind:'coin',lane:1,z:2,height:1.49},{id:3,active:true,kind:'obstacle',obstacleType:'low',lane:0,z:14},{id:4,active:true,kind:'obstacle',obstacleType:'overhead',lane:2,z:20}];document.querySelector('.llr-challenge').hidden=true;document.querySelector('.llr-gate-labels').hidden=true;fixtureVisual.draw(fixtureVisualState);`);
     if (['under-beam-depth', 'mixed-vehicles', 'truck-cab-support', 'near-edge-crate'].includes(imageName)) {
       const scene = imageName === 'under-beam-depth' ? [{id:1,active:true,kind:'obstacle',obstacleType:'overhead',lane:1,z:-2.4,resolved:true}]

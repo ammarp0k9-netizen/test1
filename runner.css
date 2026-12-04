@@ -146,3 +146,28 @@
   .llr-screen { padding:55px 18px 18px; }
 }
 @media(prefers-reduced-motion:reduce) { .llr-header > button { backdrop-filter:none; -webkit-backdrop-filter:none; } }
+
+/* The camera composes against the actual viewport in landscape and portrait. */
+.runner-overlay.llr-overlay {position:fixed;inset:0;display:block;padding:0;width:100%;height:100%;max-width:none;margin:0;}
+.llr-overlay .llr-game {width:100%;max-width:none;height:100%;height:100dvh;max-height:none;border:0;border-radius:0;}
+.llr-scene-surface {position:relative;isolation:isolate;width:100%;height:100%;overflow:hidden;background:linear-gradient(var(--world-sky,#75a4b6),var(--world-fog,#f1cfad) 56%);}
+.llr-scene-surface::before {content:"";position:absolute;inset:0;pointer-events:none;opacity:var(--night,0);background:radial-gradient(circle at 76% 13%,#e9ead5 0 1.6vmin,transparent 1.8vmin),linear-gradient(#202f53,#465b7a 47%,#a18582);}
+.llr-scene-surface[data-biome=classic] {background:radial-gradient(circle at 32% 17%,#fff3c6 0 2.9vmin,transparent 5vmin),linear-gradient(#75a4b6,#f1cfad 55%);}
+.llr-scene-surface .llr-canvas {position:absolute;inset:0;width:100%;height:100%;max-width:none;border:0;border-radius:0;}
+.llr-viewport>.llr-scene-surface {position:absolute;inset:0;}
+.llr-picker-stage {height:clamp(100px,28dvh,240px);touch-action:none;}
+.llr-preview-expand,.llr-preview-rotate {position:absolute;z-index:2;bottom:6px;left:6px;padding:5px 9px;background:#102b35ed;border:1px solid #658383;border-radius:7px;color:#fff4d7;cursor:pointer;}
+.llr-preview-rotate {left:auto;right:6px;}
+.llr-expanded {width:min(100%,1080px);}
+.llr-expanded .llr-picker-stage {height:clamp(160px,52dvh,580px);}
+.llr-demo-stage {width:min(100%,650px);height:clamp(160px,32dvh,300px);justify-self:center;overflow:hidden;border-radius:8px;}
+.llr-hint {display:none;}
+.llr-game .llr-gate-labels {top:clamp(170px,23dvh,230px);max-width:580px;margin:auto;}
+@media(max-height:480px){.llr-game .llr-gate-labels{top:110px;}.llr-picker-stage{height:100px;}}
+#magnet-meter{position:absolute;bottom:max(7vh,calc(env(safe-area-inset-bottom) + 14px));left:max(14px,env(safe-area-inset-left));width:48px;height:48px;border-radius:12px;background:#25363ded;pointer-events:none}
+#magnet-meter canvas{position:absolute;inset:5px;width:38px;height:38px}
+#magnet-meter svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:3;stroke-linecap:round}
+#magnet-meter .track{stroke:#705c60}#magnet-time{stroke:#ffb0a0}
+#magnet-meter.expiring canvas,#magnet-meter.expiring svg{animation:magnet-warning .65s ease-in-out infinite alternate}
+@keyframes magnet-warning{to{opacity:.52}}
+@media(prefers-reduced-motion:reduce){#magnet-meter.expiring canvas,#magnet-meter.expiring svg{animation:none}#magnet-meter.expiring{outline:2px solid #ffe6bc}}
