@@ -110,6 +110,7 @@ function clearsObstacle(type, pose) {
 function chooseRecovery(state,collided) {
   let best=null;
   for(let lane=0;lane<LANES;lane++){
+    if(collided.gateBarrier && lane!==state.gate?.correctLane)continue;
     if(!lanePathOpen(state,lane))continue;
     const order=['duckwall','overhead'].includes(collided.obstacleType)?['run','down','jump']:['run','jump','down'];
     for(const key of order){
@@ -224,6 +225,7 @@ function gateEntryLocked(state) {
 }
 function maybeGate(state) {
   if (state.elapsed < state._nextGateAt || state.gate || state.mapTunnel || !hasGateWords(state)) return;
+  if(state.entities.some(e=>e.roofLeg!=null && e.z+e.length>GATE_SPAWN_Z-32))return;
   const data = createWordGate(state);
   const gate = data && allocate(state, data);
   if (!gate) return;
@@ -321,6 +323,45 @@ function encounter(s,world,z,plan,indoor){
   else{s._challengeIndex=variant+1;s._challengeDue=row+(world<210?3:2);}
   return true;
 }
+// An optional elevated route uses two lanes. The third stays open beyond the
+// last bumper, including the distance needed to land and change lanes.
+function roofRun(s,world,z,route,row,plan,speed){
+  const feederLane=plan.mirror?2-route:1, receivingLane=plan.mirror?1:2-route, map=mapAt(s,z);
+  const takeoff=vehicleKind.sand.ramp+2;
+  const cruise=Math.min(3.4+plan.difficulty*2.6,12*speed/(z+takeoff));
+  const approach=(z+takeoff)/speed;
+  const offset=takeoff+cruise*approach+(speed+cruise)*.53-4;
+  const roofs=[{lane:feederLane,offset:0,length:12,variant:'sand',velocity:0},
+    {lane:receivingLane,offset,length:13.4,variant:'closed',velocity:-cruise,coach:map!=='forest' && row%2===1}];
+  if(!roofs[1].coach)roofs[1].length=10;
+  if((s._roofRuns||0)%3===1){
+    roofs.push({lane:feederLane,offset:Math.max(offset+speed*.62,12+6+cruise*(approach+1)),length:13.4,variant:'closed',velocity:-cruise,coach:true});
+  }
+  const end=Math.max(...roofs.map(r=>r.offset+r.length));
+  if(s._pool.length<roofs.length*4+4 || mapAt(s,z+end)!==map ||
+    s.gate && z<s.gate.z && z+end>s.gate.z-31)return false;
+  for(const r of roofs){
+    // Reserve both the parked footprint and the pavement incoming traffic sweeps.
+    const earliest=Math.max(0,r.offset+ r.velocity*(approach+1.55));
+    if(!fitsObstacle(s,r.lane,z+earliest,r.offset+r.length-earliest,{before:speed*.42,after:3}))return false;
+  }
+  for(const [index,r] of roofs.entries()){
+    const e=allocate(s,{kind:'obstacle',obstacleType:'train',lane:r.lane,z:z+r.offset,row,
+      routeLane:route,pace:plan.phase,variant:r.variant,coach:!!r.coach,freight:index>0&&!r.coach,
+      convoy:index>0,cruise:r.velocity,velocity:r.velocity,before:index===2?3.5:2,after:3,roofLeg:index});
+    if(index===0 || (row+index)%3!==0){
+      for(const f of [.42,.63,.82]){
+        const rel=e.length*f;
+        allocate(s,{kind:'coin',lane:e.lane,z:e.z+rel,height:(surfaceAt(e,rel)+.65)/1.65,row,velocity:e.velocity,carrier:e.id});
+      }
+    }
+  }
+  const clear=Math.max(plan.gap,end+speed*.34);
+  reserve(s,route,world-9,world+clear+3);
+  for(const d of [2,5,8])allocate(s,{kind:'coin',lane:route,z:z+d,row});
+  s._nextRowDistance+=clear-plan.gap;s._roofRuns=(s._roofRuns||0)+1;
+  return true;
+}
 function spawnRoadBeat(s,world,z,plan,indoor){
   if(encounter(s,world,z,plan,indoor))return;
   const previous=s._escapeLane, first=s._row===0;
@@ -342,25 +383,23 @@ function spawnRoadBeat(s,world,z,plan,indoor){
   if(plan.mirror)lanes.reverse();
   const row=++s._row, beat=plan.beat;
   const rooftopPair=beat==='carrier' && !indoor && route!==1 && random(s)<.60;
+  const arrivalSpeed=Math.min(MAX_SPEED,BASE_SPEED+world/70);
+  if(rooftopPair && roofRun(s,world,z,route,row,plan,arrivalSpeed))return;
   let kinds;
   if(beat==='pair'||beat==='chase')kinds=indoor?['duckwall','wall']:['oncoming',beat==='pair'?'oncoming':'freight'];
   else if(beat==='scout'||beat==='transfer'){
     const marker=indoor?'wall':beat==='scout'?'scout':'wall';
     kinds=lanes[0]===previous?[null,marker]:[marker,null];
   }
-  else if(beat==='carrier')kinds=[indoor?'duckwall':'carrier',rooftopPair?'carrier':plan.companion];
+  else if(beat==='carrier')kinds=[indoor?'duckwall':'carrier',plan.companion];
   else if(beat==='hurdles')kinds=[plan.low,plan.low==='low'?'overhead':'low'];
   else if(beat==='channel')kinds=['wall','duckwall'];
   else if(beat==='guide')kinds=[plan.phase==='approach'?'wall':null,plan.low];
   else if(beat==='bend')kinds=lanes[0]===previous?[null,'wall']:['wall',null];
   else kinds=['wall',null];
-  const pairSpeed=plan.cruise+random(s)*.75, arrivalSpeed=Math.min(MAX_SPEED,BASE_SPEED+world/70);
+  const pairSpeed=plan.cruise+random(s)*.75;
   const roofKind=beat==='carrier'?choose(s,['bus','car','sand']):null;
-  const roof=vehicleKind[roofKind];
-  // Stagger the receiving deck by the distance covered during a roof jump.
-  const roofOffset=rooftopPair?Math.max(3.4,arrivalSpeed*.66+roof.ramp+2.8-roof.length):0;
   const roofSpeed=2.8+plan.difficulty*2.5;
-  let roofPlaced=false;
   for(let i=0;i<2;i++){
     let kind=kinds[i];const lane=lanes[i];
     if(!kind)continue;
@@ -370,7 +409,7 @@ function spawnRoadBeat(s,world,z,plan,indoor){
     if(special)kind=signature.action;
     const vehicle=['carrier','oncoming','freight','scout'].includes(kind);
     const offset=beat==='chase'?i*(3.1+plan.difficulty*3):kind==='oncoming'?i*1.8:0;
-    let at=z+offset+(i*roofOffset);
+    let at=z+offset;
     const length=vehicle?15:1;
     let space=actionSpace(kind,arrivalSpeed);
     if(!fitsObstacle(s,lane,at,length,space)){
@@ -387,14 +426,9 @@ function spawnRoadBeat(s,world,z,plan,indoor){
     const data={kind:'obstacle',obstacleType:vehicle?'train':kind,length:0,lane,z:at,row,
       routeLane:route,pace:plan.phase,before:space.before,after:space.after,tunnelId:indoor?(s.gate||s.mapTunnel)?.id:null};
     if(kind==='carrier')Object.assign(data,{variant:roofKind,velocity:roofSpeed});
-    if(kind==='freight' && row%3!==0)Object.assign(data,{variant:'sand',velocity:-pairSpeed,convoy:true,freight:true});
-    else if(vehicle && kind!=='carrier')Object.assign(data,{variant:'closed',convoy:true,coach:kind==='oncoming',freight:kind==='freight',velocity:-pairSpeed});
+    if(vehicle && kind!=='carrier')Object.assign(data,{variant:'closed',convoy:true,coach:kind==='oncoming',freight:kind==='freight',velocity:-pairSpeed});
     const obstacle=allocate(s,data);
     if(!obstacle)continue;
-    if(kind==='carrier'){
-      if(rooftopPair && roofPlaced){obstacle.partnerId=roofPlaced.id;roofPlaced.partnerId=obstacle.id;}
-      roofPlaced=obstacle;
-    }
     if(special && kind===signature.action){
       obstacle.signature=biome;s._signatureDue[biome]=row+5;
     }
@@ -412,12 +446,6 @@ function spawnRoadBeat(s,world,z,plan,indoor){
     }else if(['low','overhead','duckwall'].includes(kind) && random(s)<.43){
       for(const f of [-1,0,1])allocate(s,{kind:'coin',lane,z:at+f*arrivalSpeed*.105,height:kind==='low'?(f?1.32:1.56):.22,requires:kind==='low'?'jump':'slide',row});
     }
-  }
-  if(rooftopPair && roofPlaced){
-    // The next change of ground lane starts after the staggered roofs and their run-out.
-    const clear=Math.max(plan.gap,roof.length+roofOffset+arrivalSpeed*.64);
-    reserve(s,route,world-9,world+clear+3);
-    s._nextRowDistance+=clear-plan.gap;
   }
   for(const offset of [1,3.35,5.7,8.05]){
     const at=z+offset;
@@ -465,7 +493,7 @@ function damage(state, at, cause, obstacle) {
     state.roll=0;state.diving=false;state.vy=Math.min(0,state.vy);
     const plan = state.autoRecovery ? chooseRecovery(state, obstacle) : null;
     state.impact = { kind: 'hit', startedAt: state.elapsed, recoverAt: state.elapsed + RECOVERY_START_MS,
-      freezeUntil: state.elapsed + IMPACT_FREEZE_MS, endAt: state.elapsed + 650, plan, applied: false };
+      freezeUntil: state.elapsed + IMPACT_FREEZE_MS, endAt: state.elapsed + 650, gateCrate:!!obstacle.gateBarrier, plan, applied: false };
     state._nextRowAt += IMPACT_FREEZE_MS; state._nextGateAt += IMPACT_FREEZE_MS;
     state.invulnerableUntil += IMPACT_FREEZE_MS;
   }
@@ -553,8 +581,8 @@ function update(state, dtMs) {
     if (!impact.applied && state.elapsed >= impact.recoverAt) {
       impact.applied = true;
       if (impact.plan && state.autoRecovery) {
-        state.lane = impact.plan.lane;
-        state.vx=0;state.x=(state.lane-1)*2.24;
+        if(impact.gateCrate)input(state,impact.plan.lane);
+        else{state.lane=impact.plan.lane;state.vx=0;state.x=(state.lane-1)*2.24;}
         input(state,impact.plan.action==='slide'?'down':impact.plan.action);
         emit(state, { type: 'recovery', action: state.action, lane: state.lane });
       }

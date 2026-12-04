@@ -61,7 +61,7 @@ function truck(b){
   crate(b,.35,1.35,-1.19,.68,.73,.89);
   // Canvas cover over the rear half maintains a tall, readable silhouette.
   for(const s of [-1,1])b.box(s*.79,1.76,-1.35,.07,1.15,.09,beam);
-  b.box(0,2.34,-1.30,1.78,.18,1.41,'#d29b60');
+  b.box(0,2.34,-.72,1.78,.18,2.57,'#d29b60');
   for(const s of [-1,1])b.box(s*.87,2.21,-1.3,.07,.19,1.4,cream);
 }
 function cart(b){

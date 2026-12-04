@@ -37,7 +37,7 @@ export function trafficGeometry(kind){
     const sand=kind==='sand', {height:h,length:l,ramp:r}=vehicleKind[kind], bed=l-r;
     b.box(0,.52,-(l+r)/2,1.52,.33,bed,iron);
     b.box(0,h*.58,-(l+r)/2,1.79,h*.65,bed,sand?'#a97952':'#487a78');
-    b.box(0,h-.066,-(l+r)/2,1.84,.132,bed,sand?'#d8ab68':timber);
+    if(sand)b.box(0,h-.066,-(l+r)/2,1.84,.132,bed,'#d8ab68');
     for(const side of [-1,1]){
       b.box(side*.91,h-.21,-(l+r)/2,.055,.10,bed,brass);
       for(const u of [.19,.51,.83]){
@@ -54,7 +54,7 @@ export function trafficGeometry(kind){
       for(let i=0;i<7;i++)b.oval(Math.sin(i*2.9)*.58,h-.030,-r-.55-i*1.05,.47,.14,.63,'#dfb575');
     }else{
       // Split the deck into adjacent boards rather than overlay thin slats.
-      for(let j=0;j<6;j++)b.box(0,h+.027,-(j+.5)*l/6,1.72,.05,l/6-.045,j%2?'#ac8057':'#b78b60');
+      for(let j=0;j<6;j++)b.box(0,h-.066,-(j+.5)*l/6,1.84,.132,l/6-.025,j%2?'#ac8057':'#b78b60');
     }
     b.box(0,.90,-l+.43,1.63,.52,.76,'#376965');
     b.box(0,1.03,-l+.02,1.37,.24,.04,'#719b9e');

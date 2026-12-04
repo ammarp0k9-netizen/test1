@@ -172,7 +172,7 @@
     });
     const css = document.querySelector('link[data-runner-style]');
     const styles = css ? Promise.resolve() : new Promise((resolve, reject) => {
-      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'runner.css?v=site-runner-perf-2';
+      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'runner.css?v=runner-roofs-3';
       link.dataset.runnerStyle = ''; link.onload = resolve; link.onerror = () => { link.remove(); reject(new Error('Runner styles unavailable')); };
       document.head.append(link);
     });
@@ -207,7 +207,7 @@
     if (practiceLocked(context) || (context?.isCurrent && !context.isCurrent())) return false;
     const operation = { owner }; launchPending = operation;
     let words, three;
-    try { [three, , words] = await Promise.all([import('./runner3d/site-view.js?v=runner-perf-2'), ensureResources(), getWords(context)]); }
+    try { [three, , words] = await Promise.all([import('./runner3d/site-view.js?v=runner-roofs-3'), ensureResources(), getWords(context)]); }
     catch (error) { if (runnerOwnerCurrent(owner)) window.showToast?.('تعذّر تحميل اللعبة أو كلمات البوابة. حاول مجددًا.', 'warning'); return false; }
     finally { if (launchPending === operation) launchPending = null; }
     if (!runnerOwnerCurrent(owner) || practiceLocked(context) || activeRun || (context?.isCurrent && !context.isCurrent())) return false;
@@ -270,7 +270,8 @@
     magnet.setAttribute('aria-valuemin','0'); magnet.setAttribute('aria-valuemax','7');
     magnet.innerHTML='<canvas id="magnet-icon" width="80" height="80" aria-hidden="true"></canvas><svg viewBox="0 0 48 48" aria-hidden="true"><rect class="track" x="2" y="2" width="44" height="44" rx="11"/><rect id="magnet-time" x="2" y="2" width="44" height="44" rx="11" pathLength="1" stroke-dasharray="1 1"/></svg>';
     const magnetLine=magnet.querySelector('#magnet-time');
-    viewport.append(surface, magnet, hud, challenge, options, status, mapNotice, screen);
+    challenge.append(options);
+    viewport.append(surface, magnet, hud, challenge, status, mapNotice, screen);
     function input(key){if(three.action(state,key))audio.movement(key==='left'?-1:key==='right'?1:0,key==='left'||key==='right'?'lane':key);}
     const move = lane => { if(lane!==state.lane)input(lane<state.lane?'left':'right'); };
     const hint = node('p', 'llr-hint', 'الهاتف: اسحب في الاتجاه المطلوب · الكمبيوتر: الأسهم أو WASD · ↓ أثناء القفز للنزول السريع');
@@ -609,6 +610,10 @@
       releasePicker?.(); releasePicker = null;
       cancelAnimationFrame(demoRaf);
       resizeObserver?.disconnect(); renderer?.destroy(); audio.destroy(); speech.cancel();
+      window.removeEventListener('blur',loseFocus);
+      window.removeEventListener('pagehide',loseFocus);
+      document.removeEventListener('pointerdown',pauseOutside,true);
+      document.removeEventListener('focusin',pauseOutside,true);
       window.removeEventListener('resize', resize); window.removeEventListener('keydown', keyboard, true);
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('lootlingua:auth-state', authChanged);
@@ -641,7 +646,7 @@
       requestAnimationFrame(() => { if (!destroyed && primary.isConnected && !screen.hidden) primary.focus({ preventScroll: true }); });
     }
     function setPaused(value) {
-      if (!state.running || state.over) return;
+      if (!state.running || state.over || state.paused === value) return;
       state.paused = value; pause.textContent = value ? '▶' : 'Ⅱ'; pause.setAttribute('aria-label',value ? 'متابعة الجري' : 'إيقاف مؤقت');
       if (value) { speech.cancel(); audio.pause(); }
       if (value) {
@@ -758,10 +763,16 @@
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (state.running && !state.over) setPaused(!state.paused); else cleanup(); return; }
       if (event.target?.closest?.('.llr-map-picker,select')) return;
       if (event.target?.closest?.('button') && ['Enter', ' '].includes(event.key)) return;
-      const key = event.key.toLowerCase();
+      if(event.ctrlKey || event.metaKey || event.altKey)return;
+      const physical={KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',KeyP:'p'};
+      const key=physical[event.code] || event.key.toLowerCase();
       const actions = { arrowleft: () => move(state.lane - 1), a: () => move(state.lane - 1), arrowright: () => move(state.lane + 1), d: () => move(state.lane + 1), arrowup: () => input('jump'), w: () => input('jump'), ' ': () => input('jump'), arrowdown: () => input('down'), s: () => input('down'), p: () => setPaused(!state.paused) };
       if (actions[key]) { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) actions[key](); }
     }
+    function pauseOutside(event){
+      if(state.running && !state.paused && !settingsOpen && !game.contains(event.target))setPaused(true);
+    }
+    const loseFocus=()=>{if(state.running && !state.paused)setPaused(true);};
     const visibility = () => { if (document.hidden) setPaused(true); resumeDemo(); };
     const authChanged = () => { if (!runnerOwnerCurrent(owner)) cleanup(); };
     viewport.addEventListener('pointerdown', event => {
@@ -791,6 +802,10 @@
     try {
       renderer=three.siteView(canvas,roster[characterIndex],effectiveQuality());
       resize(); resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null; resizeObserver?.observe(viewport);
+      window.addEventListener('blur',loseFocus);
+      window.addEventListener('pagehide',loseFocus);
+      document.addEventListener('pointerdown',pauseOutside,true);
+      document.addEventListener('focusin',pauseOutside,true);
       window.addEventListener('resize', resize); window.addEventListener('keydown', keyboard, true); document.addEventListener('visibilitychange', visibility);
       window.addEventListener('lootlingua:auth-state', authChanged);
       activeRun = { get state(){return state;}, focus: () => game.focus(), close: cleanup };

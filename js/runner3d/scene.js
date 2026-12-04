@@ -152,16 +152,31 @@ export function createView(canvas,palette,quality) {
   }
   const dust=Array.from({length:24},()=>({birth:-10000,life:1}));let dustCursor=0,lastStep=0,lastLand=0,lastGate=null;
   const prints=Array.from({length:6},()=>({birth:-10000}));let printCursor=0,renderedRound=null;
-  const labelCanvas=document.createElement('canvas');labelCanvas.width=768;labelCanvas.height=80;
+  const labelCanvas=document.createElement('canvas');labelCanvas.width=1536;labelCanvas.height=128;
   const labelTex=new T.CanvasTexture(labelCanvas);labelTex.colorSpace=T.SRGBColorSpace;
   const signs=new T.Mesh(new T.PlaneGeometry(6.72,.47),new T.MeshBasicMaterial({map:labelTex,transparent:true,depthWrite:false}));
   scene.add(signs);
   const gateVeil=new T.Mesh(new T.PlaneGeometry(9.45,5.68),new T.MeshBasicMaterial({color:0x030405,toneMapped:false,side:T.DoubleSide}));
   scene.add(gateVeil);
   function drawSigns(options){
-    const c=labelCanvas.getContext('2d');c.clearRect(0,0,768,80);c.textBaseline='middle';c.textAlign='center';c.direction='rtl';
-    c.font='bold 42px Tahoma, sans-serif';c.fillStyle='#fff2d4';
-    options.forEach((word,i)=>c.fillText(word,128+256*i,39,224));labelTex.needsUpdate=true;
+    const c=labelCanvas.getContext('2d');c.clearRect(0,0,1536,128);c.textBaseline='middle';c.textAlign='center';c.direction='rtl';
+    c.fillStyle='#fff2d4';
+    options.forEach((word,lane)=>{
+      const room=436,parts=String(word).trim().split(/\s+/);
+      let lines=[];
+      for(let size=66;size>=24;size-=3){
+        c.font='bold '+size+'px Tahoma, sans-serif';lines=[''];
+        for(const part of parts){
+          const last=lines.length-1,next=[lines[last],part].filter(Boolean).join(' ');
+          if(lines[last] && c.measureText(next).width>room)lines.push(part);
+          else lines[last]=next;
+        }
+        if(lines.length<=2)break;
+      }
+      if(lines.length>2)lines=[lines[0],lines.slice(1).join(' ')];
+      lines.forEach((line,i)=>c.fillText(line,256+lane*512,lines.length===1?64:35+i*57,room));
+    });
+    labelTex.needsUpdate=true;
   }
   function render(s,dt,idle=false,snap=false,frameFraction=1){
     if(renderedRound!==s){

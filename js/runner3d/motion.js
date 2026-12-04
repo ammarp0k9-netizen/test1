@@ -14,17 +14,18 @@ export function initializeBody(s,tuning=tunes.lively){
 export function touchingLane(s,e,half){return Math.abs(s.x-(e.lane-1)*LANE)<half;}
 export function surfaceAt(e,pos){
   const spec=vehicleKind[e.variant];if(!spec || pos<0 || pos>e.length)return 0;
-  if(e.variant==='closed' && e.convoy){
+  if(e.variant==='closed'){
     if(e.mapId==='classic' && e.coach)return 2.415;
+    if(e.mapId==='classic' && !e.freight && e.id%2===0)return pos<1.25?1.72:2.05;
     const cab=e.mapId==='classic'?2.20:2.07;
-    const bed={classic:2.04,forest:2.04,volcano:2.27,harbor:2.335,desert:2.23,neon:2.26,summit:2.23}[e.mapId]||2.23;
-    return pos<Math.min(e.length*.31,2.75)?cab:bed;
+    const bed={classic:2.74,forest:2.04,volcano:2.27,harbor:2.335,desert:2.23,neon:2.26,summit:2.23}[e.mapId]||2.23;
+    const seam=Math.min(e.length*.31,2.75);
+    return cab+(bed-cab)*clamp((pos-seam+.25)/.5,0,1);
   }
   return spec.height*(spec.ramp?Math.min(1,pos/spec.ramp):1);
 }
 export function canBoardFromRoof(s,e,pos){
-  return e.convoy && (s.support===e || (s.support?s.ground:s.roofOrigin)>.4 &&
-    s.y+.13>=surfaceAt(e,pos));
+  return s.support===e || (s.support?s.ground:s.roofOrigin)>.4 && s.y+.13>=surfaceAt(e,pos);
 }
 export function decorate(e,s){
   if(e.obstacleType!=='train')return;
@@ -68,10 +69,6 @@ export function advanceTraffic(s,dt){
   }
   for(const car of s.entities){
     if(car.obstacleType!=='train'||!car.cruise)continue;
-    if(car.partnerId){
-      const partner=s.entities.find(e=>e.id===car.partnerId);
-      if(partner)car.velocity=Math.min(car.velocity,partner.velocity);
-    }
     car.wheelTravel+=car.velocity*dt;
     for(const coin of s.entities)if(coin.carrier===car.id)coin.velocity=car.velocity;
   }

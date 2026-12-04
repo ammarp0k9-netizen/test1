@@ -13,6 +13,27 @@ import {nextBeat} from './road-plan.js';
 import {worldIds,worlds,districtAt,mapAt,hazardProgress} from './worlds.js';
 
 const seeded=n=>()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+test('both jumps from a loading ramp onto oncoming roofs work at early and late speeds in each world',()=>{
+  for(const mapId of worldIds)for(const distance of [0,1800]){
+    const s=fresh({mapId,words:[],random:()=>.31});
+    s._pool.push(...s.entities.splice(0));
+    Object.assign(s,{distance,_row:8,_roofRuns:1,_escapeLane:0,_corridors:[[],[],[]],_nextRowDistance:distance+40,_nextRowAt:0,
+      _phrase:{name:'approach',beats:['carrier'],index:0,turn:1,mirror:false,companion:'low',low:'low'}});
+    step(s,STEP);
+    const roofs=s.entities.filter(e=>e.row===9&&e.roofLeg!=null);
+    assert.equal(roofs.length,3);
+    s.lane=roofs[0].lane;s.x=(s.lane-1)*LANE;
+    let jumps=0,landings=0;
+    for(let tick=0;tick<750&&landings<2;tick++){
+      if(jumps<2&&s.support===roofs[jumps]&&-s.support.z>=(jumps===0?6:5)){
+        action(s,'jump');action(s,roofs[jumps+1].lane>s.lane?'right':'left');jumps++;
+      }
+      step(s,STEP);
+      if(jumps>landings&&s.support===roofs[jumps])landings++;
+    }
+    assert.deepEqual([landings,s.hearts],[2,3],mapId+' at '+distance);
+  }
+});
 test('all seven catalog costumes have different skinned geometry and an animated magnet grip',()=>{
  const scope={window:{}};
  runInNewContext(readFileSync(new URL('../../js/runner-characters.js',import.meta.url),'utf8'),scope);
@@ -424,12 +445,12 @@ test('paired generated roofs provide a ramp transfer, a reachable coin trail and
     let seed=1,source,pair;
     for(;seed<80;seed++){
       source=fresh({words:[],random:seeded(seed),mapId});
-      pair=source.entities.filter(e=>e.row===1 && e.obstacleType==='train' && e.velocity>0);
+      pair=source.entities.filter(e=>e.row===1 && e.roofLeg!=null);
       if(pair.length===2 && source.entities.some(e=>e.carrier===pair[0].id))break;
     }
     assert.ok(seed<80,mapId);
     const [first,second]=pair,ground=first.routeLane;
-    assert.equal(Math.abs(first.lane-second.lane),1);
+    assert.equal(Math.abs(first.lane-second.lane),1);assert.equal(first.variant,'sand');assert.equal(second.variant,'closed');assert.ok(second.velocity<0);
     const direction=second.lane>first.lane?'right':'left';
     Object.assign(source,{lane:first.lane,x:(first.lane-1)*LANE});
     let changed=false,landed=false;
@@ -445,4 +466,17 @@ test('paired generated roofs provide a ramp transfer, a reachable coin trail and
     while(road.distance<first.length+27 && !road.over)step(road,STEP);
     assert.equal(road.hearts,3,mapId);
   }
+});
+
+test('a wrong gate crate charges once and assists only after the collision',()=>{
+ for(const enabled of [true,false])for(const lane of [0,2]){
+   const s=blank({autoRecovery:enabled});s._nextGateAt=0;step(s,STEP);
+   const g=s.gate;const correct=g.correctLane,wrong=lane===correct?1:lane;
+   s.lane=wrong;s.x=(wrong-1)*LANE;
+   const shift=g.z-.65;for(const e of s.entities)e.z-=shift;
+   while(s.hearts===3 && s.elapsed<2200)step(s,STEP);
+   assert.equal(s.hearts,2);assert.equal(s.lane,wrong);
+   advance(s,1);assert.equal(s.hearts,2);assert.equal(s.lane,enabled?correct:wrong);
+   assert.equal(s.answers[0].correct,false);
+ }
 });

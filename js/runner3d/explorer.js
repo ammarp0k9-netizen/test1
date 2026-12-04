@@ -40,8 +40,10 @@ export function explorer(palette){
     if(!s.grounded&&wasGrounded){lead=Math.cos(phase)>0?1:-1;airTime=0;}
     wasGrounded=s.grounded;if(!s.grounded)airTime+=dt;
     const rise=Math.max(0,up)*air,fall=Math.max(0,-up)*air;
-    const timber=s.mapId==='forest' && (s.support?.variant==='sand'||s.support?.freight) && !s.roll;
-    const balance=(timber?.31+.06*Math.sin(phase):0)+fall*(.65+.35*Math.min(1,s.roofOrigin))*(1-dive*.75);
+    const cargo=s.support && s.support.variant==='closed' && !s.roll;
+    const timber=s.mapId==='forest' && (s.support?.variant==='sand'||cargo);
+    const loose=cargo && (s.mapId==='volcano'||s.mapId==='desert');
+    const balance=(timber?.31+.06*Math.sin(phase):loose?.17+.04*Math.sin(phase):0)+fall*(.65+.35*Math.min(1,s.roofOrigin))*(1-dive*.75);
     const compress=Math.sin(Math.PI*(1-s.landing)**.68)*s.impactPower*(1-tuck);
     const hitAge=s.impact?.kind==='side'?(s.elapsed-s.impact.startedAt)/470:1;
     const flinch=Math.sin(Math.PI*Math.min(1,hitAge)**.55)*(1-Math.min(1,hitAge));

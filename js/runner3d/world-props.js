@@ -48,7 +48,8 @@ export function worldVehicle(id,kind){
       b.dome(0,2.28,-cab-.55,.19,.14,'#ffbe70');
     }
   }else{
-    b.box(0,(h+.46)/2,mid,1.8,h-.46,body,paint);
+    const underside=h-.11;
+    b.box(0,(underside+.46)/2,mid,1.8,underside-.46,body,paint);
     b.box(0,h-.055,mid,1.87,.11,body,kind==='sand'?(id==='summit'?'#cbdee2':id==='volcano'?'#896651':trim):trim);
     for(const side of [-1,1]){
       if(kind==='bus')for(let j=0;j<6;j++)b.box(side*.911,h-.44,-r-body*(j+.5)/6,.045,.45,body*.115,'#4b6975');
