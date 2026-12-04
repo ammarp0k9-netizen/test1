@@ -1,45 +1,39 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {mountRunnerClip} from '../js/runner-preview-clip.mjs';
 
-const read = name => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-function preview(reducedMotion = false) {
-  const frames = new Map(), clicks = new Map(), events = new Map(), draws = [];
-  let nextFrame = 0, intersection;
-  const stage = { clientWidth: 480, clientHeight: 480 }, canvas = { parentElement: stage };
-  const toggle = { addEventListener: (name, callback) => clicks.set(name, callback), setAttribute() {} };
-  const question = {}, options = { style: {} };
-  const host = { isConnected: true, classList: { add() {} }, querySelector: selector => ({ canvas, '[data-runner-preview-pause]': toggle, '.landing-runner-question': question, '.landing-runner-options': options })[selector] };
-  const document = { hidden: false, querySelector: () => host, addEventListener: (name, callback) => events.set(name, callback) };
-  const root = { document, matchMedia: () => ({ matches: reducedMotion, addEventListener() {} }), addEventListener: (name, callback) => events.set(name, callback) };
-  const context = vm.createContext({ window: root, document,
-    requestAnimationFrame: callback => { frames.set(++nextFrame, callback); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id),
-    IntersectionObserver: class { constructor(callback) { intersection = callback; } observe() {} }, ResizeObserver: class { observe() {} },
-  });
-  vm.runInContext(read('js/runner-engine.js'), context);
-  root.LootLinguaRunnerRenderer = { createRenderer: () => ({ resize() {}, project: () => ({ labelY: 200 }), draw(state) { draws.push({ hearts: state.hearts, action: state.action, floor: root.LootLinguaRunnerEngine.getPose(state).floor, correct: state.feedback?.correct, entities: state.entities.length }); } }) };
-  const code = read('js/landing-runner-preview.js').replace(/await Promise\.all\(\[import\([^\n]+\]\);/, '');
-  vm.runInContext(code, context);
-  return { draws, frames, clicks, events, document, enter: () => intersection([{ isIntersecting: true }]), leave: () => intersection([{ isIntersecting: false }]), step(now) { const [id, callback] = frames.entries().next().value || []; if (callback) { frames.delete(id); callback(now); } } };
-}
-
-test('landing demo clears obstacles, climbs the truck and answers its gate correctly while remaining bounded', () => {
-  const h = preview(); assert.equal(h.draws.length, 0, 'offscreen preview stays unloaded');
-  h.enter();
-  for (let frame = 1; frame < 950; frame++) h.step(frame * 34);
-  assert.ok(h.draws.some(draw => draw.action === 'jump'));
-  assert.ok(h.draws.some(draw => draw.action === 'slide'));
-  assert.ok(h.draws.some(draw => draw.floor === 1.05));
-  assert.ok(h.draws.some(draw => draw.correct === true));
-  assert.ok(h.draws.every(draw => draw.hearts === 3 && draw.entities <= 48));
-  h.leave(); assert.equal(h.frames.size, 0);
+test('the two previews use the shipped 3D clip and its poster',()=>{
+  for(const file of ['index.html','landing.html']){
+    const html=readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    const video=html.match(/<video[^>]+old-city\.mp4[^>]*>/)?.[0] || '';
+    assert.ok(video.includes('preload="none"') && video.includes('poster="assets/runner/old-city.jpg"'));
+  }
+  const movie=readFileSync(new URL('../assets/runner/old-city.mp4',import.meta.url));
+  assert.equal(movie.toString('ascii',4,8),'ftyp');
 });
 
-test('reduced motion shows a populated still scene; explicit play and hidden-page suspension work', () => {
-  const h = preview(true); h.enter();
-  assert.ok(h.draws[0].entities >= 10); assert.equal(h.frames.size, 0);
-  h.clicks.get('click')(); assert.equal(h.frames.size, 1);
-  h.document.hidden = true; h.events.get('visibilitychange')(); assert.equal(h.frames.size, 0);
-  const html = read('landing.html'); assert.ok(html.indexOf('id="runner"') < html.indexOf('id="review"'));
+test('preview honors manual playback, reduced motion, visibility and active rounds',t=>{
+  const doc=new EventTarget(),win=new EventTarget(),motion=new EventTarget();
+  let visibility;doc.body={};doc.hidden=false;motion.matches=true;
+  const globals={document:doc,window:win,matchMedia:()=>motion,
+    IntersectionObserver:class {constructor(callback){visibility=value=>callback([{isIntersecting:value}]);}observe(){}disconnect(){}},
+    MutationObserver:class {observe(){}disconnect(){}}};
+  for(const [name,value] of Object.entries(globals)){
+    const old=Object.getOwnPropertyDescriptor(globalThis,name);Object.defineProperty(globalThis,name,{value,configurable:true});
+    t.after(()=>{if(old)Object.defineProperty(globalThis,name,old);else delete globalThis[name];});
+  }
+  const toggle=new EventTarget();toggle.setAttribute=()=>{};
+  let plays=0,paused=true;
+  const video={isConnected:true,async play(){plays++;paused=false;},pause(){paused=true;}};
+  const life=mountRunnerClip(video,toggle);
+  visibility(true);assert.equal(plays,0);
+  toggle.dispatchEvent(new Event('click'));assert.equal(plays,1);
+  win.__lootlinguaRunnerInputActive=true;win.dispatchEvent(new Event('lootlingua:runner-input-active'));assert.ok(paused);
+  win.__lootlinguaRunnerInputActive=false;win.dispatchEvent(new Event('lootlingua:runner-input-inactive'));assert.equal(plays,2);
+  visibility(false);assert.ok(paused);visibility(true);
+  doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));assert.ok(paused);
+  doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));assert.equal(plays,4);
+  toggle.dispatchEvent(new Event('click'));visibility(false);visibility(true);assert.equal(plays,4);
+  life.destroy();assert.ok(life.closed);assert.ok(paused);
 });

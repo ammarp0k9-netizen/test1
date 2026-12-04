@@ -21,7 +21,8 @@ export function siteView(canvas,character,quality){
     draw(state,delta=0,fraction=1){
       current=state;idle=false;view.render(state,delta,false,delta===0,fraction);
     },
-    resize:redraw,budget:view.budget,
+    setQuality(level){view.setQuality(level);if(current)view.render(current,0,idle,true);},
+    budget:view.budget,
     destroy(){observer.disconnect();view.dispose();}
   };
 }

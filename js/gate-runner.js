@@ -172,7 +172,7 @@
     });
     const css = document.querySelector('link[data-runner-style]');
     const styles = css ? Promise.resolve() : new Promise((resolve, reject) => {
-      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'runner.css?v=site-runner-3d-1';
+      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'runner.css?v=site-runner-perf-2';
       link.dataset.runnerStyle = ''; link.onload = resolve; link.onerror = () => { link.remove(); reject(new Error('Runner styles unavailable')); };
       document.head.append(link);
     });
@@ -207,7 +207,7 @@
     if (practiceLocked(context) || (context?.isCurrent && !context.isCurrent())) return false;
     const operation = { owner }; launchPending = operation;
     let words, three;
-    try { [three, , words] = await Promise.all([import('./runner3d/site-view.js'), ensureResources(), getWords(context)]); }
+    try { [three, , words] = await Promise.all([import('./runner3d/site-view.js?v=runner-perf-2'), ensureResources(), getWords(context)]); }
     catch (error) { if (runnerOwnerCurrent(owner)) window.showToast?.('تعذّر تحميل اللعبة أو كلمات البوابة. حاول مجددًا.', 'warning'); return false; }
     finally { if (launchPending === operation) launchPending = null; }
     if (!runnerOwnerCurrent(owner) || practiceLocked(context) || activeRun || (context?.isCurrent && !context.isCurrent())) return false;
@@ -252,7 +252,10 @@
     const viewport = node('div', 'llr-viewport'), canvas = node('canvas', 'llr-canvas');
     canvas.setAttribute('aria-hidden', 'true'); viewport.tabIndex = 0;
     viewport.setAttribute('aria-label', 'ثلاثة مسارات. الأسهم يمين ويسار للحركة، أعلى للقفز وأسفل للانزلاق. على الهاتف اسحب في الاتجاه نفسه.');
-    const hud = node('div', 'llr-hud'), health = node('span'), coins = node('span'), distance = node('span'); hud.append(health, coins, distance);
+    const hud = node('div', 'llr-hud');
+    // Update character data in place. Replacing HUD nodes wakes page-wide DOM observers.
+    const health=document.createTextNode(''),coins=document.createTextNode(''),distance=document.createTextNode('');
+    for(const value of [health,coins,distance]){const cell=node('span');cell.append(value);hud.append(cell);}
     const challenge = node('div', 'llr-challenge'), kicker = node('small', '', 'اعبر البوابة التي تحمل المعنى الصحيح'), wordLabel = node('strong');
     challenge.append(kicker, wordLabel); challenge.hidden = true;
     const options = node('div', 'llr-gate-labels'); options.hidden = true;
@@ -272,10 +275,10 @@
     const move = lane => { if(lane!==state.lane)input(lane<state.lane?'left':'right'); };
     const hint = node('p', 'llr-hint', 'الهاتف: اسحب في الاتجاه المطلوب · الكمبيوتر: الأسهم أو WASD · ↓ أثناء القفز للنزول السريع');
     game.append(header, viewport, hint); overlay.append(game); document.body.append(overlay);
-    document.body.classList.add('runner-input-active'); window.__lootlinguaRunnerInputActive = true;
+    document.body.classList.add('runner-input-active','llr-round-active'); window.__lootlinguaRunnerInputActive = true;
     window.dispatchEvent(new CustomEvent('lootlingua:runner-input-active'));
     window.lockBackgroundScroll?.('runner');
-    let renderer, accumulator = 0, resizeObserver, raf = 0, previous = 0, destroyed = false, settled = false, gateId = null, feedbackUntil = 0, hudKey = '', rect, lastDueCheck = 0, gesture = null;
+    let renderer, accumulator = 0, resizeObserver, raf = 0, previous = 0, destroyed = false, settled = false, gateId = null, feedbackUntil = 0, lastMeters = -1, lastHealth = -1, lastCoins = -1, rect, lastDueCheck = 0, gesture = null;
     let mapNoticeUntil = 0, paintPicker;
     let ownsFullscreen = false, chestNoticeUntil = 0, fullVaultNotified = false, collectingChest = false;
     const chestNotice = node('p','llr-pickup-notice'); chestNotice.setAttribute('role','status'); chestNotice.hidden = true; viewport.append(chestNotice);
@@ -346,6 +349,35 @@
     function syncSpeech() { speechToggle.textContent = speech.supported ? `نطق السؤال: ${speech.enabled ? 'مفعّل' : 'متوقف'}` : 'النطق غير مدعوم على هذا المتصفح'; speechToggle.disabled = !speech.supported; speechToggle.setAttribute('aria-pressed', String(speech.enabled && speech.supported)); }
     syncSpeech();
     function settingRow(description, control) { const row = node('div', 'llr-setting-row'); row.append(node('p', '', description), control); return row; }
+    const qualityKey='lootlingua.runner.quality.v1';
+    const choices={auto:'تلقائي',ultra:'أقصى جرافيك',stable:'أداء مستقر',turbo:'توربو'};
+    const qualityMenus=[];
+    let qualityMode='auto';
+    try{const saved=localStorage.getItem(qualityKey);if(Object.hasOwn(choices,saved))qualityMode=saved;}catch{}
+    function effectiveQuality(){
+      if(qualityMode!=='auto')return qualityMode;
+      let siteMode;
+      try{siteMode=localStorage.getItem('lootlinguaPerformanceMode');}catch{}
+      if(siteMode==='on')return 'turbo';
+      if(siteMode==='off')return 'ultra';
+      if(['stable','ultra','turbo'].includes(siteMode))return siteMode;
+      if(!siteMode && ((navigator.hardwareConcurrency||4)<=2 || (navigator.deviceMemory||4)<=2))return 'turbo';
+      const detected=graphicsModule.graphicsPreset();
+      return ['ultra','turbo'].includes(detected)?detected:'stable';
+    }
+    function qualityControl(){
+      const label=node('label','llr-quality-choice','جودة الرسومات ');
+      const menu=node('select');menu.setAttribute('aria-label','جودة الرسومات');
+      for(const [value,name] of Object.entries(choices))menu.add(new Option(name,value));
+      menu.value=qualityMode;qualityMenus.push(menu);label.append(menu);
+      menu.onchange=()=>{
+        qualityMode=menu.value;
+        try{localStorage.setItem(qualityKey,qualityMode);}catch{}
+        for(const other of qualityMenus)other.value=qualityMode;
+        renderer?.setQuality(effectiveQuality());
+      };
+      return label;
+    }
     const audioSettings = node('section', 'llr-settings-group');
     audioSettings.append(node('h3', '', 'الصوت والقراءة'),
       settingRow('أصوات جمع العملات والإجابة الصحيحة.', sound),
@@ -355,7 +387,7 @@
     const recoverySettings = node('section', 'llr-settings-group');
     recoverySettings.append(node('h3', '', 'مساعدة بعد الاصطدام'), recovery, modeDescription,
       node('p', '', 'الاصطدام بجانب الشاحنة يصدّك عن جانبها دون خسارة قلب.'), demo);
-    settings.append(node('h2', '', 'إعدادات الجري'), closeSettingsButton, audioSettings, playSettings, recoverySettings);
+    settings.append(node('h2', '', 'إعدادات الجري'), closeSettingsButton, qualityControl(), audioSettings, playSettings, recoverySettings);
     syncRecovery();
     game.append(settings);
     function setFocusSurface(dialog, onEscape) {
@@ -381,7 +413,7 @@
       else settingsButton.focus({ preventScroll: true });
     }
     const startingBest = RunnerBestDistance.value();
-    const resize = () => { rect = viewport.getBoundingClientRect(); renderer?.resize(); };
+    const resize = () => { rect = viewport.getBoundingClientRect(); };
     const catalog = window.LootLinguaRunnerMaps;
     const maps = [...catalog.maps].sort((a, b) => shop.runnerPrice(`map:${a.id}`) - shop.runnerPrice(`map:${b.id}`));
     const mapIds = maps.map(map => map.id);
@@ -444,7 +476,7 @@
       const message = node('small', 'llr-shop-message');
       message.setAttribute('role', 'status');
       shopRow.append(balance, purchase, message);
-      panel.append(tabs, carousel, shopRow, node('p', 'llr-map-tip', free ? 'جري حر · لا توجد معانٍ كافية لبوابات الأسئلة.' : 'اعبر بوابة المعنى الصحيح أثناء الجري.'));
+      panel.append(tabs, carousel, shopRow, qualityControl(), node('p', 'llr-map-tip', free ? 'جري حر · لا توجد معانٍ كافية لبوابات الأسئلة.' : 'اعبر بوابة المعنى الصحيح أثناء الجري.'));
       const motionAllowed = () => !reduceMotion.matches && !document.body.classList.contains('perf-turbo');
       const selectedItem = () => choosingCharacter ? `character:${roster[characterIndex].id}` : `map:${maps[mapIndex].id}`;
       const ownedMapIds = (profile = walletProfile()) => mapIds.filter(id => shop.runnerOwns(profile, `map:${id}`));
@@ -558,7 +590,7 @@
       });
       card.addEventListener('pointercancel', () => { touchX = null; });
       carousel.addEventListener('keydown', event => {
-        if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        if (event.target.closest('select') || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
         event.preventDefault(); select(event.key === 'ArrowLeft' ? -1 : 1);
       });
       switchPicker(false);
@@ -586,7 +618,7 @@
       if (ownsFullscreen && document.fullscreenElement === game) void document.exitFullscreen().catch(()=>{});
       window.LootLinguaModalFocus?.close(overlay);
       window.unlockBackgroundScroll?.('runner');
-      document.body.classList.remove('runner-input-active'); window.__lootlinguaRunnerInputActive = false;
+      document.body.classList.remove('runner-input-active','llr-round-active'); window.__lootlinguaRunnerInputActive = false;
       window.dispatchEvent(new CustomEvent('lootlingua:runner-input-inactive'));
       overlay.remove(); activeRun = null;
       if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
@@ -644,21 +676,25 @@
       pause.disabled = true;
     }
     function syncHUD() {
-      const key = `${state.hearts}:${state.coins}:${Math.floor(state.distance)}`;
-      if (key !== hudKey) { hudKey = key; health.textContent = `♥ ${state.hearts} فرص`; coins.textContent = `${state.coins} عملة`; distance.textContent = `${Math.floor(state.distance)} م`; }
+      const meters=Math.floor(state.distance);
+      if(lastMeters!==meters){lastMeters=meters;distance.data=meters+' م';}
+      if(lastHealth!==state.hearts){lastHealth=state.hearts;health.data='♥ '+state.hearts+' فرص';}
+      if(lastCoins!==state.coins){lastCoins=state.coins;coins.data=state.coins+' عملة';}
       const remaining=Math.max(0,state.magnetUntil-state.elapsed);
-      magnet.hidden=!state.running || state.paused || !remaining;
+      const hideMeter=!state.running || state.paused || !remaining;
+      if(magnet.hidden!==hideMeter)magnet.hidden=hideMeter;
       if(!magnet.hidden){
-        magnetLine.style.strokeDashoffset=String(1-Math.min(1,remaining/6500));
-        magnet.setAttribute('aria-valuenow',String(Math.ceil(remaining/1000)));
+        magnetLine.setAttribute('stroke-dashoffset',String(1-Math.min(1,remaining/6500)));
+        const seconds=String(Math.ceil(remaining/1000));
+        if(magnet.getAttribute('aria-valuenow')!==seconds)magnet.setAttribute('aria-valuenow',seconds);
         magnet.classList.toggle('expiring',remaining<1450);
       }
       const gate = state.gate;
       if (gate?.announced && !gate.resolved) {
-        challenge.hidden = options.hidden = false;
+        if(challenge.hidden){challenge.hidden=false;options.hidden=false;}
         if (gate.id !== gateId) { gateId = gate.id; wordLabel.textContent = gate.word; labels.forEach((label, lane) => { label.textContent = gate.options[lane]; }); if (state.running && !state.paused) speech.read(gate); }
         labels.forEach((label, lane) => label.classList.toggle('is-selected', lane === state.lane));
-      } else { challenge.hidden = options.hidden = true; gateId = null; speech.cancel(); }
+      } else if(!challenge.hidden){challenge.hidden=true;options.hidden=true;gateId=null;speech.cancel();}
       if (state.feedback && state.feedback.until !== feedbackUntil) {
         feedbackUntil = state.feedback.until;
         status.textContent = state.feedback.correct ? 'بوابة صحيحة! أحسنت.' : `إجابة خاطئة — المعنى الصحيح: ${state.feedback.correctMeaning || ''}`;
@@ -667,7 +703,7 @@
         const nearby = state.entities.find(item => item.kind === 'obstacle' && item.lane === state.lane && item.z > 0 && item.z / state.speed < (item.obstacleType === 'low' ? .48 : ['overhead', 'duckwall'].includes(item.obstacleType) ? .4 : 1.1));
         const text = showObstacleHints && nearby ? nearby.signature ? three.worlds[nearby.signature].hint : nearby.variant==='closed'?'← غيّر المسار →':({ low: '↑ اقفز فوق الحاجز', overhead: '↓ انزلق تحت العارضة', duckwall: '↓ انزلق تحت اللوح — القفز لا يتجاوزه', wall: '← غيّر المسار →', train: 'منحدر أمامك — اصعد إلى سطح العربة' }[nearby.obstacleType] || '') : '';
         if (status.textContent !== text) status.textContent = text;
-        status.dataset.tone = 'hint';
+        if(status.dataset.tone!=='hint')status.dataset.tone='hint';
       }
     }
     function frame(now) {
@@ -686,6 +722,7 @@
     function handleEvents(){
       if (chestNoticeUntil && state.elapsed >= chestNoticeUntil) { chestNotice.hidden = true; chestNoticeUntil = 0; }
       if (mapNoticeUntil && state.elapsed >= mapNoticeUntil) { mapNotice.hidden = true; mapNoticeUntil = 0; }
+      if(!state.events.length)return;
       for (const event of state.events) {
         if(event.type==='vehicle-warning')audio.horn(event.side,event.coach);
         if (event.type === 'chest') {
@@ -719,7 +756,7 @@
       if (event.key === 'Tab') return;
       if (settingsOpen) { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); closeSettings(); } return; }
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (state.running && !state.over) setPaused(!state.paused); else cleanup(); return; }
-      if (event.target?.closest?.('.llr-map-picker')) return;
+      if (event.target?.closest?.('.llr-map-picker,select')) return;
       if (event.target?.closest?.('button') && ['Enter', ' '].includes(event.key)) return;
       const key = event.key.toLowerCase();
       const actions = { arrowleft: () => move(state.lane - 1), a: () => move(state.lane - 1), arrowright: () => move(state.lane + 1), d: () => move(state.lane + 1), arrowup: () => input('jump'), w: () => input('jump'), ' ': () => input('jump'), arrowdown: () => input('down'), s: () => input('down'), p: () => setPaused(!state.paused) };
@@ -752,7 +789,7 @@
     });
     viewport.addEventListener('pointercancel', () => { gesture = null; });
     try {
-      renderer=three.siteView(canvas,roster[characterIndex],graphicsModule.graphicsPreset());
+      renderer=three.siteView(canvas,roster[characterIndex],effectiveQuality());
       resize(); resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null; resizeObserver?.observe(viewport);
       window.addEventListener('resize', resize); window.addEventListener('keydown', keyboard, true); document.addEventListener('visibilitychange', visibility);
       window.addEventListener('lootlingua:auth-state', authChanged);
@@ -791,48 +828,9 @@
       return true;
     } catch (error) { cleanup(); window.showToast?.('تعذّر تشغيل الرسومات. حاول مجددًا.', 'warning'); return false; }
   }
-  const previews = new WeakMap();
-  function mountPreview(canvas) {
-    if (!canvas || !canvas.getClientRects().length) return;
-    if (previews.has(canvas)) return previews.get(canvas);
-    let renderer, state, timer = 0, visible = false, previous = 0, loading = false, disposed = false, observer, lifetime;
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const allowed = () => !disposed && visible && !document.hidden && !window.__lootlinguaRunnerInputActive && canvas.isConnected;
-    function stop() { clearTimeout(timer); timer = 0; previous = 0; renderer?.destroy(); renderer = null; }
-    function destroy() {
-      if (disposed) return; disposed = true; stop(); observer?.disconnect(); lifetime?.destroy(); previews.delete(canvas);
-    }
-    function draw() {
-      timer = 0; if (!allowed() || !renderer) return;
-      const now = performance.now(), delta = previous ? Math.min(now - previous, 80) : 0; previous = now;
-      state.elapsed += delta; state.distance += delta * .014; renderer.draw(state);
-      if (!reduced?.matches) timer = setTimeout(draw, 1000 / 24);
-    }
-    async function resume(suspend = false) {
-      clearTimeout(timer); timer = 0; previous = 0;
-      if (suspend || !allowed()) { stop(); return; }
-      if (loading) return;
-      if (!renderer) {
-        loading = true;
-        try {
-          await ensureResources();
-          if (!allowed()) return;
-          state ||= engine().createState([]); state.running = false;
-          renderer = window.LootLinguaRunnerRenderer.createRenderer(canvas, { width: 240, height: 132, dprCap: 1, keepCanvasSize: true });
-        } catch { destroy(); return; } finally { loading = false; }
-      }
-      if (allowed()) draw();
-    }
-    const mounted = { destroy }; previews.set(canvas, mounted);
-    import('./game-graphics.mjs?v=games-life-2').then(module => {
-      if (disposed || !canvas.isConnected) { destroy(); return; }
-      lifetime = module.previewLifetime(canvas, resume, () => { stop(); observer?.disconnect(); disposed = true; previews.delete(canvas); });
-      if (typeof IntersectionObserver === 'function') {
-        observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; void resume(); }); observer.observe(canvas);
-      } else { visible = true; void resume(); }
-      if (reduced?.addEventListener) lifetime.listen(reduced, 'change');
-    }).catch(destroy);
-    return mounted;
+  function mountPreview(video){
+    if(video?.tagName==='VIDEO' && video.isConnected)
+      return import('./runner-preview-clip.mjs').then(module=>module.mountRunnerClip(video));
   }
   window.LootLinguaGateRunner = {
     render, launch, mountPreview, acceptProfile, refreshProgressUI, guestShopProfile, reviewIsDue, normalizeWords, RunnerCoinWallet, RunnerBestDistance, MAX_HEARTS,

@@ -29,7 +29,7 @@ try {
  const initial=await sample('initial');
  // Repeatedly remove the hosts, as quiz rendering does. Never retain removed canvases in the fixture.
  for(let i=0;i<30;i++){
-   await app.run(()=>{const a=document.createElement('canvas'),b=document.createElement('canvas');for(const c of[a,b]){c.width=240;c.height=132;c.style.cssText='width:240px;height:132px;display:inline-block';document.body.append(c)};LootLinguaGateRunner.mountPreview(a);BP.mountPreview(b);});
+   await app.run(()=>{const a=document.createElement('video'),b=document.createElement('canvas');a.src='/assets/runner/old-city.mp4';a.muted=true;a.loop=true;a.playsInline=true;for(const c of[a,b]){c.width=240;c.height=132;c.style.cssText='width:240px;height:132px;display:inline-block';document.body.append(c)};LootLinguaGateRunner.mountPreview(a);BP.mountPreview(b);});
    await delay(100);
    await app.run(()=>document.body.replaceChildren());await delay(25);
    if(i===9||i===29)await sample('previews-'+(i+1));
@@ -41,13 +41,13 @@ try {
  report.checks.push({name:'30 preview mount/remove cycles',released:JSON.stringify(initial.listeners)===JSON.stringify(afterPreviews.listeners)});
  if(revised){
    // Freeze hidden/reduced-motion previews, then resume. Timer count catches hidden background work.
-   await app.run(()=>{const a=document.createElement('canvas'),b=document.createElement('canvas');for(const c of[a,b]){c.width=240;c.height=132;c.style.cssText='width:240px;height:132px';document.body.append(c)};LootLinguaGateRunner.mountPreview(a);BP.mountPreview(b);});await delay(400);
+   await app.run(()=>{const a=document.createElement('video'),b=document.createElement('canvas');a.src='/assets/runner/old-city.mp4';a.muted=true;a.loop=true;a.playsInline=true;for(const c of[a,b]){c.width=240;c.height=132;c.style.cssText='width:240px;height:132px';document.body.append(c)};LootLinguaGateRunner.mountPreview(a);BP.mountPreview(b);});await delay(400);
    await app.run(()=>{window.__lootlinguaRunnerInputActive=true;window.dispatchEvent(new Event('lootlingua:runner-input-active'))});await delay(100);
    assert.equal(await app.run(()=>timers.size),0);
    await app.run(()=>{window.__lootlinguaRunnerInputActive=false;window.dispatchEvent(new Event('lootlingua:runner-input-inactive'))});await delay(150);
-   assert.equal(await app.run(()=>timers.size),2);
+   assert.equal(await app.run(()=>timers.size),1);assert.equal(await app.run(()=>document.querySelector('video').paused),false);
    await app.run(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));await delay(100);assert.equal(await app.run(()=>timers.size),0);
-   await app.run(()=>window.dispatchEvent(new PageTransitionEvent('pageshow')));await delay(150);assert.equal(await app.run(()=>timers.size),2);
+   await app.run(()=>window.dispatchEvent(new PageTransitionEvent('pageshow')));await delay(150);assert.equal(await app.run(()=>timers.size),1);assert.equal(await app.run(()=>document.querySelector('video').paused),false);
    await app.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await delay(200);assert.equal(await app.run(()=>timers.size),0);
    await app.send('Emulation.setEmulatedMedia',{features:[]});await app.run(()=>document.body.replaceChildren());await delay(150);
    report.checks.push({name:'preview game-active pause / resume / reduced motion',passed:true});
@@ -67,12 +67,14 @@ try {
  report.checks.push({name:'20 actual Loot Bots open/play/pause/resume/close cycles',passed:true});
  if(revised){
  await app.run(async()=>{
-   document.body.innerHTML='<section data-landing-runner><div style="width:560px;height:320px"><canvas></canvas></div><div class="landing-runner-question"></div><div class="landing-runner-options"></div><button data-runner-preview-pause>pause</button></section>';
+   document.body.innerHTML='<section data-landing-runner><video muted playsinline loop src="/assets/runner/old-city.mp4"></video><button data-runner-preview-pause>pause</button></section>';
    await import('/js/landing-runner-preview.js');
- });await delay(300);
- assert.equal(await app.run(()=>timers.size),1);
- await app.run(()=>document.querySelector('[data-runner-preview-pause]').click());await delay(100);assert.equal(await app.run(()=>timers.size),0);
- await app.run(()=>document.querySelector('[data-runner-preview-pause]').click());await delay(100);assert.equal(await app.run(()=>timers.size),1);
+ });await app.until(()=>document.querySelector('[data-landing-runner] video').currentTime>0);
+ assert.equal(await app.run(()=>timers.size),0);
+ await app.run(()=>document.querySelector('[data-runner-preview-pause]').click());
+ assert.ok(await app.run(()=>document.querySelector('[data-landing-runner] video').paused));
+ await app.run(()=>document.querySelector('[data-runner-preview-pause]').click());
+ await app.until(()=>!document.querySelector('[data-landing-runner] video').paused);
  await app.run(()=>document.body.replaceChildren());await delay(150);
  assert.deepEqual(await listeners(),initial.listeners);assert.equal(await app.run(()=>timers.size),0);
  report.checks.push({name:'landing preview pause / resume / removal frees timers and listeners',passed:true});

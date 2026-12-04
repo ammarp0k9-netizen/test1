@@ -22,7 +22,7 @@ export async function browser(root, { fixture = true, remoteStyles = true, basel
       if (name === 'index.html' && fixture) data = String(data).replace(/<script\b[^>]*type="module"[^>]*>[\s\S]*?<\/script>/g, '')
         .replace(/<script\b[^>]*src="https?:[^"]+"[^>]*>[\s\S]*?<\/script>/g, '');
       if (name === 'index.html' && fixture && !remoteStyles) data = String(data).replace(/<link\b[^>]*href="https?:[^"]+"[^>]*>/g, '');
-      res.writeHead(200, { 'Content-Type': ({ '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.webm':'video/webm' })[extname(name)] || 'application/octet-stream' }).end(data);
+      res.writeHead(200, { 'Content-Type': ({ '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.webm':'video/webm', '.mp4':'video/mp4', '.jpg':'image/jpeg' })[extname(name)] || 'application/octet-stream' }).end(data);
     } catch { res.writeHead(404).end(); }
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
