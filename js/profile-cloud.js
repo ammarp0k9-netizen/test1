@@ -752,9 +752,12 @@ async function writeProfileData(data, options, owner) {
       if (!isCurrent()) return false;
       persistedData = verification.exists() ? verification.data() : null;
       const verifiedRevision = Number(persistedData?._syncRevision || 0);
-      if (!verification.exists() || verifiedRevision < patch._syncRevision ||
-          (verifiedRevision === patch._syncRevision &&
-            !persistedProfileValueMatches(persistedData, appearance))) {
+      const appearanceMatches = Object.keys(appearance).every((field) =>
+        persistedProfileValueMatches(persistedData?.[field], appearance[field])
+      );
+      // The preference write is confirmed by the authoritative field values.
+      // A lagging shared profile revision alone must not report a failed save.
+      if (!verification.exists() || (verifiedRevision <= patch._syncRevision && !appearanceMatches)) {
         throw profileVerificationError(verification, patch._syncRevision, appearance);
       }
     }
