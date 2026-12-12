@@ -82,6 +82,7 @@ function client(db, options = {}) {
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
     getApps: () => [{}], getFirestore: () => db, getAuth: () => auth, onAuthStateChanged() {},
     doc: (_db, ...parts) => parts.join('/'), getDoc: async (ref) => db.snapshot(ref),
+    getDocFromServer: async (ref) => db.snapshot(ref),
     runTransaction: db.runTransaction, onSnapshot: (_ref, callback) => {
       const subscriber = { callback, active: true }; subscribers.push(subscriber);
       return () => { subscriber.active = false; };
