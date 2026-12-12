@@ -807,9 +807,15 @@
       if (next.currentStep !== 'discover') throw new RangeError('Discover Worlds must be open.');
       next.status = 'completed';
       next.currentStep = 'discover';
+      // Opening Discover Worlds completes the onboarding handoff: record that
+      // the learner reached the world structure without inventing a selection.
+      // Keep the stronger return-review marker when it already exists.
+      if (next.journeyStatus === 'pending' || next.journeyStatus === 'world-selected') {
+        next.journeyStatus = 'structure-explored';
+      }
       next.completedAt = now;
       next.skippedAt = 0;
-      if (next.themeStatus === 'pending') next.themeStatus = next.themeId ? 'preserved' : 'preserved';
+      if (next.themeStatus === 'pending') next.themeStatus = 'preserved';
     } else if (type === 'back') {
       const index = STEPS.indexOf(next.currentStep);
       next.currentStep = STEPS[Math.max(0, index - 1)];
