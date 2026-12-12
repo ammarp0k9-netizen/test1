@@ -627,7 +627,7 @@ window.flushProfileIntents = function(options = {}) {
         rememberConfirmedProfile(owner.uid, outcome.profile);
         if (outcome.streakFreezesUsed) window.announceDailyStreakFreeze?.(outcome.streakFreezesUsed);
       }
-      if (outcome.saved && outcome.profile) { window.__lootlinguaLastProfileSaveFailure = null; window.LootLinguaCloudBackoff?.recovered(); }
+      if (outcome.saved && outcome.profile) { window.LootLinguaCloudBackoff?.recovered(); }
       return outcome;
     } catch (error) {
       if (isProfileOwnerCurrent(owner)) {
@@ -763,7 +763,7 @@ async function writeProfileData(data, options, owner) {
       persistedData = newest.data;
     }
     window.__lootlinguaProfileSnapshot = { uid: owner.uid, exists: true, data: persistedData, readFailed: false };
-    window.__lootlinguaLastProfileSaveFailure = null;
+    // Keep the last failure available for inspection after a later successful save.
     for (const operation of pendingAppearance) localStorage.removeItem(operation.key);
     window.LootLinguaCloudBackoff?.recovered();
     return true;
