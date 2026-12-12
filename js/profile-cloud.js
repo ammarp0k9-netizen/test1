@@ -105,6 +105,24 @@ function persistedProfileValueMatches(actual, expected) {
   return Object.is(actual, expected);
 }
 
+function profileVerificationError(snapshot, expectedRevision, expectedValues = {}) {
+  const exists = snapshot?.exists?.() === true;
+  const actual = exists ? snapshot.data() : null;
+  const mismatchedFields = Object.keys(expectedValues).filter((field) =>
+    !persistedProfileValueMatches(actual?.[field], expectedValues[field])
+  );
+  return Object.assign(new Error('Profile write could not be verified against the server'), {
+    code: 'profile/write-verification-failed',
+    verification: {
+      exists,
+      fromCache: snapshot?.metadata?.fromCache === true,
+      expectedRevision: Number(expectedRevision) || 0,
+      actualRevision: Number(actual?._syncRevision) || 0,
+      mismatchedFields,
+    },
+  });
+}
+
 function reportProfileSaveFailure(error, referencePath, operation, payload) {
   const diagnostic = {
     path: referencePath,
@@ -114,6 +132,7 @@ function reportProfileSaveFailure(error, referencePath, operation, payload) {
     message: String(error?.message || error || 'Unknown profile save failure'),
     name: String(error?.name || 'Error'),
     payload: diagnosticProfileValue(payload),
+    ...(error?.verification ? { verification: diagnosticProfileValue(error.verification) } : {}),
   };
   window.__lootlinguaLastProfileSaveFailure = diagnostic;
   // Preserve the original Firebase error object, including its code and stack.
@@ -546,10 +565,14 @@ async function transactProfileOutbox(owner, options = {}) {
     });
     if (!current()) return { saved: false, reason: 'auth/identity-changed' };
     if (options.verify === true) {
-      const verification = await getDoc(reference);
+      const verification = await getDocFromServer(reference);
       if (!current()) return { saved: false, reason: 'auth/identity-changed' };
-      if (!verification.exists()) throw Object.assign(new Error('Profile synchronization could not be verified'), { code: 'profile/write-verification-failed' });
-      result.profile = verification.data();
+      const verifiedProfile = verification.exists() ? verification.data() : null;
+      if (!verification.exists() ||
+          Number(verifiedProfile?._syncRevision || 0) < Number(result.profile?._syncRevision || 0)) {
+        throw profileVerificationError(verification, result.profile?._syncRevision);
+      }
+      result.profile = verifiedProfile;
     }
     persistedData = result.profile;
     streakFreezesUsed += result.committedFreezes;
@@ -725,12 +748,12 @@ async function writeProfileData(data, options, owner) {
     });
     if (!isCurrent()) return false;
     if (options.verify === true) {
-      const verification = await getDoc(reference);
+      const verification = await getDocFromServer(reference);
       if (!isCurrent()) return false;
       persistedData = verification.exists() ? verification.data() : null;
       if (!verification.exists() || !persistedProfileValueMatches(persistedData, appearance) ||
           Number(persistedData?._syncRevision || 0) < patch._syncRevision) {
-        throw Object.assign(new Error('Profile write could not be verified'), { code: 'profile/write-verification-failed' });
+        throw profileVerificationError(verification, patch._syncRevision, appearance);
       }
     }
     const newest = window.__lootlinguaProfileSnapshot;
