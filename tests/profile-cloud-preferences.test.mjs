@@ -105,6 +105,23 @@ test('preference verification detects missing persistence and reports the actual
   assert.equal(failure.verification.actualRevision, 0);
 });
 
+test('authoritative matching preferences are accepted when the shared revision is one behind', async () => {
+  const h = createProfileHarness({ manualReads: true });
+  const saving = h.root.saveProfilePreferencesToCloud({ theme: 'ocean' }, { verify: true });
+  await flushMicrotasks();
+  h.resolveRead(0);
+  await flushMicrotasks();
+  const serverProfile = {
+    ...h.docs.get(h.path('A')),
+    theme: 'ocean',
+    _syncRevision: 0,
+  };
+  h.resolveRead(1, serverProfile);
+  assert.equal(await saving, true);
+  assert.equal(h.root.__lootlinguaProfileSnapshot.data.theme, 'ocean');
+  assert.equal(h.root.__lootlinguaProfileSnapshot.data._syncRevision, 0);
+});
+
 test('successful preference verification retains the actual newer progress in its snapshot', async () => {
   const h = createProfileHarness({ manualReads: true });
   h.seedSnapshot();
