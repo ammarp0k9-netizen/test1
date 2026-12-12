@@ -69,11 +69,20 @@ export function createProfileHarness(options = {}) {
     dispatchEvent: (event) => events.push({ type: event.type, detail: structuredClone(event.detail) }),
   };
   if (options.prepare) root.prepareGuestMigrationForUser = options.prepare;
+  const serverReads = [];
   const getDoc = (reference) => {
     if (reference.includes('/meta/xp_event_')) { receiptReads.push(reference); return Promise.resolve(snapshot(docs.get(reference))); }
     const pending = deferred();
-    const entry = { reference, ...pending };
+    const entry = { reference, source: 'client', ...pending };
     reads.push(entry);
+    if (!options.manualReads) pending.resolve(snapshot(docs.get(reference)));
+    return pending.promise;
+  };
+  const getDocFromServer = (reference) => {
+    const pending = deferred();
+    const entry = { reference, source: 'server', ...pending };
+    reads.push(entry);
+    serverReads.push(entry);
     if (!options.manualReads) pending.resolve(snapshot(docs.get(reference)));
     return pending.promise;
   };
@@ -108,14 +117,14 @@ export function createProfileHarness(options = {}) {
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
     getApps: () => [{}], getFirestore: () => ({}), getAuth: () => auth,
     onAuthStateChanged: (_auth, callback) => { authObserver = callback; },
-    doc: (_db, ...parts) => parts.join('/'), getDoc, setDoc, runTransaction,
+    doc: (_db, ...parts) => parts.join('/'), getDoc, getDocFromServer, setDoc, runTransaction,
     applyProfileIntent, profileOperationId, profileStorageIntents, mergeOnboardingProgress, GUIDE_TOUR, guideStorageKey, queueMicrotask,
     onSnapshot: () => () => {},
     setTimeout: (callback) => { const id = ++timerSequence; timers.set(id, callback); return id; },
     clearTimeout: (id) => timers.delete(id),
   });
   return {
-    root, auth, docs, reads, writes, transactionReads, receiptReads, events, errors, resets, merges, ready, streaks,
+    root, auth, docs, reads, serverReads, writes, transactionReads, receiptReads, events, errors, resets, merges, ready, streaks,
     localStorage, sessionStorage, timers, path,
     get profile() { return profile; },
     get payloadReads() { return payloadReads; },
