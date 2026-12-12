@@ -101,8 +101,8 @@ test('preference verification detects missing persistence and reports the actual
   assert.deepEqual(Object.keys(failure.payload).sort(), ['_syncRevision', 'theme', 'updatedAt']);
   assert.equal(failure.operation, 'merge-update');
   assert.deepEqual(failure.verification.mismatchedFields, ['theme']);
-  assert.equal(failure.verification.expectedRevision, 2);
-  assert.equal(failure.verification.actualRevision, 1);
+  assert.equal(failure.verification.expectedRevision, 1);
+  assert.equal(failure.verification.actualRevision, 0);
 });
 
 test('successful preference verification retains the actual newer progress in its snapshot', async () => {
@@ -185,6 +185,21 @@ test('appearance verification permits newer unrelated wallet and XP revisions', 
   assert.equal(h.root.__lootlinguaProfileSnapshot.data.userXP, 500);
   assert.equal(h.root.__lootlinguaProfileSnapshot.data.runnerCoins, 2);
   assert.equal(h.root.__lootlinguaProfileSnapshot.data._syncRevision, 4);
+});
+
+test('a newer server appearance revision is accepted as a later cross-device change', async () => {
+  const h = createProfileHarness({ manualReads: true });
+  const saving = h.root.saveProfilePreferencesToCloud({ theme: 'ocean' }, { verify: true });
+  await flushMicrotasks(); h.resolveRead(0); await flushMicrotasks();
+  const laterServerChoice = {
+    ...h.docs.get(h.path('A')),
+    theme: 'golden',
+    _syncRevision: 5,
+  };
+  h.resolveRead(1, laterServerChoice);
+  assert.equal(await saving, true);
+  assert.equal(h.root.__lootlinguaProfileSnapshot.data.theme, 'golden');
+  assert.equal(h.root.__lootlinguaProfileSnapshot.data._syncRevision, 5);
 });
 
 test('a late preference verification cannot merge its old patch over a newer cached appearance', async () => {
