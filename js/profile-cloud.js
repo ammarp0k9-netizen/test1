@@ -751,8 +751,10 @@ async function writeProfileData(data, options, owner) {
       const verification = await getDocFromServer(reference);
       if (!isCurrent()) return false;
       persistedData = verification.exists() ? verification.data() : null;
-      if (!verification.exists() || !persistedProfileValueMatches(persistedData, appearance) ||
-          Number(persistedData?._syncRevision || 0) < patch._syncRevision) {
+      const verifiedRevision = Number(persistedData?._syncRevision || 0);
+      if (!verification.exists() || verifiedRevision < patch._syncRevision ||
+          (verifiedRevision === patch._syncRevision &&
+            !persistedProfileValueMatches(persistedData, appearance))) {
         throw profileVerificationError(verification, patch._syncRevision, appearance);
       }
     }
