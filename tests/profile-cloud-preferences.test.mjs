@@ -72,6 +72,21 @@ test('identity changes during preference preflight prevent every write', async (
   assert.equal(h.root.__lootlinguaProfileSnapshot, null);
 });
 
+test('preference verification uses the authoritative server read rather than the ordinary read path', async () => {
+  const h = createProfileHarness({ manualReads: true });
+  h.seedSnapshot();
+  const saving = h.root.saveProfilePreferencesToCloud({ theme: 'ocean' }, { verify: true });
+  await flushMicrotasks();
+  h.resolveRead(0);
+  await flushMicrotasks();
+  assert.equal(h.serverReads.length, 1);
+  assert.equal(h.reads[1].source, 'server');
+  const committed = h.docs.get(h.path('A'));
+  h.resolveRead(1, committed);
+  assert.equal(await saving, true);
+  assert.equal(h.root.__lootlinguaProfileSnapshot.data.theme, 'ocean');
+});
+
 test('preference verification detects missing persistence and reports the actual patch only', async () => {
   const h = createProfileHarness({ manualReads: true });
   h.seedSnapshot();
@@ -85,6 +100,9 @@ test('preference verification detects missing persistence and reports the actual
   assert.equal(failure.code, 'profile/write-verification-failed');
   assert.deepEqual(Object.keys(failure.payload).sort(), ['_syncRevision', 'theme', 'updatedAt']);
   assert.equal(failure.operation, 'merge-update');
+  assert.deepEqual(failure.verification.mismatchedFields, ['theme']);
+  assert.equal(failure.verification.expectedRevision, 2);
+  assert.equal(failure.verification.actualRevision, 1);
 });
 
 test('successful preference verification retains the actual newer progress in its snapshot', async () => {
